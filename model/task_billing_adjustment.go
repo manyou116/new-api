@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -31,7 +32,7 @@ type TaskBillingAdjustment struct {
 // settlement differs from an earlier timeout estimate.
 func ApplyTaskRefundTarget(taskID string, userID int, subscriptionID int, targetQuota int) (int, error) {
 	taskID = strings.TrimSpace(taskID)
-	if taskID == "" || userID <= 0 || targetQuota < 0 {
+	if taskID == "" || userID <= 0 || targetQuota < 0 || targetQuota > common.MaxQuota {
 		return 0, errors.New("invalid task refund")
 	}
 	appliedDelta := 0
@@ -65,13 +66,38 @@ func ApplyTaskRefundTarget(taskID string, userID int, subscriptionID int, target
 		}
 
 		if adjustment.SubscriptionID > 0 {
+			var receipt SubscriptionPreConsumeRecord
+			lookup := lockForUpdate(tx).Where("task_id = ? AND user_id = ? AND user_subscription_id = ?", taskID, userID, subscriptionID).Limit(1).Find(&receipt)
+			if lookup.Error != nil {
+				return lookup.Error
+			}
 			var subscription UserSubscription
 			if err := lockForUpdate(tx).Where("id = ? AND user_id = ?", adjustment.SubscriptionID, userID).First(&subscription).Error; err != nil {
 				return err
 			}
+			if lookup.RowsAffected > 0 {
+				if receipt.Status == "settled" || receipt.Applied == nil || int64(appliedDelta) > *receipt.Applied {
+					return errors.New("refund exceeds funded studio quota")
+				}
+				*receipt.Applied -= int64(appliedDelta)
+				if *receipt.Applied == 0 {
+					receipt.Status = "refunded"
+				} else {
+					receipt.Status = "consumed"
+				}
+				if err := tx.Save(&receipt).Error; err != nil {
+					return err
+				}
+				if receipt.QuotaPeriod != subscription.QuotaPeriod {
+					appliedDelta = 0
+					return tx.Model(adjustment).Update("quota", targetQuota).Error
+				}
+			} else if subscription.QuotaPeriod != 0 {
+				return errors.New("missing subscription period evidence")
+			}
 			subscription.AmountUsed -= int64(appliedDelta)
 			if subscription.AmountUsed < 0 {
-				subscription.AmountUsed = 0
+				return errors.New("subscription refund exceeds funded usage")
 			}
 			if subscription.AmountTotal > 0 && subscription.AmountUsed > subscription.AmountTotal {
 				return errors.New("subscription refund adjustment exceeds total")
@@ -80,7 +106,13 @@ func ApplyTaskRefundTarget(taskID string, userID int, subscriptionID int, target
 				return err
 			}
 		} else {
-			result = tx.Model(&User{}).Where("id = ?", userID).Update("quota", gorm.Expr("quota + ?", appliedDelta))
+			query := tx.Model(&User{}).Where("id = ?", userID)
+			if appliedDelta > 0 {
+				query = query.Where("quota <= ?", common.MaxWalletQuota-appliedDelta)
+			} else {
+				query = query.Where("quota >= ?", -appliedDelta)
+			}
+			result = query.Update("quota", gorm.Expr("quota + ?", appliedDelta))
 			if result.Error != nil {
 				return result.Error
 			}
@@ -97,9 +129,7 @@ func ApplyTaskRefundTarget(taskID string, userID int, subscriptionID int, target
 		return 0, err
 	}
 	if appliedDelta != 0 && subscriptionID == 0 {
-		if err := cacheIncrUserQuota(userID, int64(appliedDelta)); err != nil {
-			common.SysError("failed to sync studio refund quota cache: " + err.Error())
-		}
+		syncReservedWalletQuota(userID, appliedDelta)
 	}
 	return appliedDelta, nil
 }
@@ -114,6 +144,7 @@ func GetTimedOutImageStudioTasks(cutoffUnix int64, limit int) []*Task {
 	err := DB.Where("platform = ?", constant.TaskPlatformImageStudio).
 		Where("status = ?", TaskStatusInProgress).
 		Where("progress != ?", "100%").
+		Where("studio_phase IN ?", []string{StudioPending, StudioPolling, StudioResult, StudioRejected}).
 		Where("start_time > 0 AND start_time < ?", cutoffUnix).
 		Order("submit_time").
 		Limit(limit).
@@ -192,130 +223,256 @@ func ImageStudioDisplayQuota(task *Task) int {
 
 const TaskBillingAdjustmentSettlement = "settlement"
 
-// SettleImageStudioPluginTask 在同一事务内调整资金、保存插件检查点；任务行即预留余额的权威状态。
+// SettleImageStudioPluginTask persists a pre-submit increase or an existing
+// plugin's final checkpoint. Newly generated output settles at publication.
 func SettleImageStudioPluginTask(task *Task, targetQuota int, checkpoint []byte, final bool) error {
-	if task == nil || task.ID <= 0 || task.UserId <= 0 || targetQuota < 0 || targetQuota > common.MaxQuota {
-		return errors.New("invalid image studio settlement")
-	}
-	// 缓存水合在事务外，避免单连接 SQLite 在锁任务后等待自身连接。
-	if common.RedisEnabled {
-		_, _ = GetUserCache(task.UserId)
+	if task == nil || task.ID <= 0 || task.UserId <= 0 {
+		return errors.New("invalid image studio task")
 	}
 	var stored Task
-	var delta, cacheReserved int
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		if err := lockForUpdate(tx).Where("id = ? AND user_id = ? AND platform = ?", task.ID, task.UserId, constant.TaskPlatformImageStudio).First(&stored).Error; err != nil {
 			return err
 		}
-		if stored.Status != TaskStatusInProgress {
-			return errors.New("image studio task is no longer running")
+		if stored.Status != TaskStatusInProgress || stored.StudioAttempt != task.StudioAttempt || stored.StudioPhase != task.StudioPhase || (stored.StudioAttempt != "" && (final || stored.StudioPhase != StudioPending)) {
+			return errors.New("image studio claim expired")
 		}
-		var refunded int64
-		if err := tx.Model(&TaskBillingAdjustment{}).Where("task_id = ? AND kind = ? AND quota > 0", stored.TaskID, TaskBillingAdjustmentRefund).Count(&refunded).Error; err != nil {
+		if err := adjustStudioFundingTx(tx, &stored, targetQuota, final); err != nil {
 			return err
 		}
-		if refunded > 0 {
-			return errors.New("image studio task has already been refunded")
+		if task.StudioAttempt != "" {
+			// The plugin snapshot becomes durable with the sending intent.
+			// Saving it during a top-up would confuse an unsent job with
+			// an interrupted network call after a restart.
+			return tx.Model(&stored).Select("Quota", "PrivateData").Updates(&stored).Error
 		}
-		var settled TaskBillingAdjustment
-		found := tx.Where("task_id = ? AND kind = ?", stored.TaskID, TaskBillingAdjustmentSettlement).Limit(1).Find(&settled)
-		if found.Error != nil {
-			return found.Error
-		}
-		if found.RowsAffected > 0 {
-			if !final || settled.Quota != targetQuota {
-				return errors.New("image studio task is already settled")
-			}
-			return nil
-		}
-		if stored.Quota < 0 || stored.Quota > common.MaxQuota {
-			return errors.New("invalid persisted image studio quota")
-		}
-		delta = targetQuota - stored.Quota
-		subscriptionID := 0
-		if stored.PrivateData.BillingSource == "subscription" {
-			subscriptionID = stored.PrivateData.SubscriptionId
-			if subscriptionID <= 0 {
-				return errors.New("image studio subscription is missing")
-			}
-		}
-		if delta != 0 {
-			if subscriptionID > 0 {
-				var subscription UserSubscription
-				if err := lockForUpdate(tx).Where("id = ? AND user_id = ?", subscriptionID, stored.UserId).First(&subscription).Error; err != nil {
-					return err
-				}
-				if delta > 0 && (subscription.Status != "active" || subscription.EndTime <= common.GetTimestamp() || !IsSubscriptionGroupAllowed(subscription.AllowedTokenGroups, stored.Group)) {
-					return errors.New("image studio subscription is no longer available")
-				}
-				if err := postConsumeUserSubscriptionDeltaTx(tx, subscriptionID, int64(delta)); err != nil {
-					return err
-				}
-			} else {
-				if delta > 0 {
-					var subscriptions []UserSubscription
-					if err := tx.Where("user_id = ? AND status = ? AND end_time > ? AND allow_wallet_overflow = ?", stored.UserId, "active", common.GetTimestamp(), false).Find(&subscriptions).Error; err != nil {
-						return err
-					}
-					for _, subscription := range subscriptions {
-						if IsSubscriptionGroupAllowed(subscription.AllowedTokenGroups, stored.Group) {
-							return errors.New("wallet billing is disabled for this subscription group")
-						}
-					}
-					if common.RedisEnabled {
-						result, err := cacheTryReserveUserQuota(stored.UserId, int64(delta))
-						if err != nil {
-							return err
-						}
-						if result == cacheQuotaInsufficient {
-							return ErrInsufficientUserQuota
-						}
-						if result == cacheQuotaMiss {
-							return errors.New("image studio quota cache is unavailable")
-						}
-						if result == cacheQuotaOK {
-							cacheReserved = delta
-						}
-					}
-				}
-				query := tx.Model(&User{}).Where("id = ?", stored.UserId)
-				if delta > 0 {
-					query = query.Where("quota >= ?", delta)
-				}
-				updated := query.Update("quota", gorm.Expr("quota - ?", delta))
-				if updated.Error != nil {
-					return updated.Error
-				}
-				if updated.RowsAffected != 1 {
-					return ErrInsufficientUserQuota
-				}
-			}
-		}
-		if final {
-			if err := tx.Create(&TaskBillingAdjustment{TaskID: stored.TaskID, Kind: TaskBillingAdjustmentSettlement, UserID: stored.UserId, SubscriptionID: subscriptionID, Quota: targetQuota, CreatedAt: common.GetTimestamp()}).Error; err != nil {
-				return err
-			}
-		}
-		stored.Quota = targetQuota
 		stored.Properties = task.Properties
 		stored.PrivateData.BillingContext = task.PrivateData.BillingContext
 		stored.Data = append(stored.Data[:0:0], checkpoint...)
 		stored.UpdatedAt = common.GetTimestamp()
-		return tx.Model(&Task{}).Where("id = ? AND status = ?", stored.ID, TaskStatusInProgress).Updates(map[string]any{"quota": stored.Quota, "data": stored.Data, "properties": stored.Properties, "private_data": stored.PrivateData, "updated_at": stored.UpdatedAt}).Error
+		return tx.Model(&stored).Select("Quota", "Data", "Properties", "PrivateData", "UpdatedAt").Updates(&stored).Error
 	})
 	if err != nil {
-		if cacheReserved > 0 {
-			if _, cacheErr := cacheApplyUserQuotaDelta(task.UserId, int64(cacheReserved)); cacheErr != nil {
-				common.SysError("failed to compensate studio settlement cache: " + cacheErr.Error())
-			}
-		}
 		return err
 	}
-	if delta < 0 && stored.PrivateData.BillingSource != "subscription" {
-		if err := cacheIncrUserQuota(stored.UserId, -int64(delta)); err != nil {
-			common.SysError("failed to sync studio settlement refund cache: " + err.Error())
+	if stored.PrivateData.BillingSource != "subscription" {
+		syncReservedWalletQuota(stored.UserId, stored.Quota-task.Quota)
+	}
+	if task.StudioAttempt != "" {
+		task.Quota, task.PrivateData = stored.Quota, stored.PrivateData
+	} else {
+		*task = stored
+	}
+	return nil
+}
+
+// The caller owns a row lock on the task. All balance changes are relative
+// to its durable hold, never to the worker's last in-memory estimate.
+func adjustStudioFundingTx(tx *gorm.DB, task *Task, target int, final bool) error {
+	if target < 0 || target > common.MaxQuota || task.Quota < 0 || task.Quota > common.MaxQuota {
+		return errors.New("invalid image studio settlement")
+	}
+	var rows []TaskBillingAdjustment
+	if err := tx.Where("task_id = ? AND kind IN ?", task.TaskID, []string{TaskBillingAdjustmentSettlement, TaskBillingAdjustmentRefund}).Find(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.Kind == TaskBillingAdjustmentRefund && row.Quota > 0 {
+			return errors.New("image studio task was already refunded")
+		}
+		if row.Kind == TaskBillingAdjustmentSettlement {
+			if !final || row.Quota != target || row.UserID != task.UserId {
+				return errors.New("conflicting image studio settlement")
+			}
+			return nil
 		}
 	}
-	*task = stored
-	return nil
+	delta := target - task.Quota
+	subID := task.PrivateData.SubscriptionId
+	if task.PrivateData.BillingSource == "subscription" {
+		if subID <= 0 {
+			return errors.New("missing image studio subscription")
+		}
+		if task.PrivateData.RequestId != "" {
+			paid, err := setSubscriptionChargeTx(tx, task.PrivateData.RequestId, task.UserId, subID, task.Group, int64(target), !final)
+			if err != nil {
+				return err
+			}
+			task.Quota += int(paid)
+		} else {
+			var sub UserSubscription
+			if err := lockForUpdate(tx).Where("id = ? AND user_id = ?", subID, task.UserId).First(&sub).Error; err != nil {
+				return err
+			}
+			if sub.QuotaPeriod != 0 || (delta > 0 && (sub.Status != "active" || sub.EndTime <= common.GetTimestamp() || !IsSubscriptionGroupAllowed(sub.AllowedTokenGroups, task.Group))) {
+				return errors.New("invalid legacy subscription hold")
+			}
+			if err := postConsumeUserSubscriptionDeltaTx(tx, subID, int64(delta)); err != nil {
+				return err
+			}
+			task.Quota = target
+		}
+	} else {
+		if subID != 0 || (task.PrivateData.BillingSource != "" && task.PrivateData.BillingSource != "wallet") {
+			return errors.New("inconsistent studio funding source")
+		}
+		if task.StudioAttempt != "" && target > 0 && task.PrivateData.BillingSource == "" {
+			return errors.New("no authorized funding source for studio charge")
+		}
+		if !final || delta > 0 {
+			allowed, err := walletOverflowAllowedTx(tx, task.UserId, task.Group, common.GetTimestamp())
+			if err != nil {
+				return err
+			}
+			if !allowed && target > 0 {
+				return errors.New("wallet billing is disabled for this subscription group")
+			}
+		}
+		if delta > 0 {
+			ok, err := reserveUserQuotaDB(tx, task.UserId, delta)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return ErrInsufficientUserQuota
+			}
+		} else if delta < 0 {
+			update := tx.Model(&User{}).Where("id = ? AND quota <= ?", task.UserId, common.MaxWalletQuota+delta).Update("quota", gorm.Expr("quota - ?", delta))
+			if update.Error != nil {
+				return update.Error
+			}
+			if update.RowsAffected != 1 {
+				return ErrWalletQuotaLimitExceeded
+			}
+		}
+		if target > 0 {
+			task.PrivateData.BillingSource = "wallet"
+		}
+		task.Quota = target
+	}
+	task.PrivateData.StudioHeldQuota = task.Quota
+	if !final {
+		return nil
+	}
+	return tx.Create(&TaskBillingAdjustment{TaskID: task.TaskID, Kind: TaskBillingAdjustmentSettlement, UserID: task.UserId, SubscriptionID: subID, Quota: task.Quota, CreatedAt: common.GetTimestamp()}).Error
+}
+
+// AdjustTaskCharge updates the persisted quote, its funding and token together.
+// Competing callbacks may only move the quote they actually observed. The
+// token tracks the full price independently of a capped subscription debit.
+func AdjustTaskCharge(task *Task, target int) (bool, error) {
+	if task == nil || task.ID <= 0 || task.Platform == constant.TaskPlatformImageStudio || target < 0 || target > common.MaxQuota {
+		return false, errors.New("invalid task charge")
+	}
+	var token Token
+	var applied *int
+	changed := false
+	delta := target - task.Quota
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var stored Task
+		if err := lockForUpdate(tx).Where("id = ? AND user_id = ? AND task_id = ?", task.ID, task.UserId, task.TaskID).First(&stored).Error; err != nil {
+			return err
+		}
+		p := stored.PrivateData
+		if stored.Platform == constant.TaskPlatformImageStudio || p.BillingSource != task.PrivateData.BillingSource || p.TokenId != task.PrivateData.TokenId || p.SubscriptionId != task.PrivateData.SubscriptionId || p.RequestId != task.PrivateData.RequestId {
+			return errors.New("task funding identity changed")
+		}
+		if stored.Quota == target {
+			return nil
+		}
+		if stored.Quota != task.Quota || stored.Quota < 0 || stored.Quota > common.MaxQuota {
+			return errors.New("stale task charge")
+		}
+		updates := map[string]any{"quota": target}
+		if p.BillingSource == "subscription" {
+			if p.SubscriptionId <= 0 {
+				return errors.New("missing subscription")
+			}
+			if p.RequestId != "" {
+				if _, err := setSubscriptionChargeTx(tx, p.RequestId, stored.UserId, p.SubscriptionId, stored.Group, int64(target), false); err != nil {
+					return err
+				}
+			} else {
+				var sub UserSubscription
+				if err := lockForUpdate(tx).Where("id = ? AND user_id = ?", p.SubscriptionId, stored.UserId).First(&sub).Error; err != nil {
+					return err
+				}
+				if sub.QuotaPeriod != 0 {
+					return errors.New("unknown legacy subscription period")
+				}
+				paid := stored.Quota
+				if p.SubscriptionApplied != nil {
+					paid = *p.SubscriptionApplied
+				}
+				if paid < 0 || paid > stored.Quota || sub.AmountUsed < 0 {
+					return errors.New("invalid legacy subscription charge")
+				}
+				change := int64(min(target-paid, max(delta, 0)))
+				if change > 0 && sub.AmountTotal > 0 {
+					change = min(change, max(sub.AmountTotal-sub.AmountUsed, 0))
+				}
+				if change < -sub.AmountUsed || change > math.MaxInt64-sub.AmountUsed {
+					return errors.New("invalid legacy subscription adjustment")
+				}
+				sub.AmountUsed += change
+				if err := tx.Save(&sub).Error; err != nil {
+					return err
+				}
+				applied = common.GetPointer(paid + int(change))
+				p.SubscriptionApplied = applied
+				updates["private_data"] = p
+			}
+		} else {
+			q := tx.Model(&User{}).Where("id = ?", stored.UserId)
+			if delta < 0 {
+				q = q.Where("quota <= ?", common.MaxWalletQuota+delta)
+			}
+			res := q.Update("quota", gorm.Expr("quota - ?", delta))
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected != 1 {
+				return errors.New("cannot adjust task wallet")
+			}
+		}
+		if p.TokenId > 0 {
+			r := lockForUpdate(tx).Where("id = ? AND user_id = ?", p.TokenId, stored.UserId).Limit(1).Find(&token)
+			if r.Error != nil {
+				return r.Error
+			}
+			// A deleted token must not prevent a wallet refund.
+			if r.RowsAffected == 1 {
+				if err := tx.Model(&token).Updates(map[string]any{"remain_quota": gorm.Expr("remain_quota - ?", delta), "used_quota": gorm.Expr("used_quota + ?", delta), "accessed_time": common.GetTimestamp()}).Error; err != nil {
+					return err
+				}
+			}
+		}
+		result := tx.Model(&stored).Where("quota = ?", stored.Quota).Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errors.New("task charge changed concurrently")
+		}
+		changed = true
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	task.Quota = target
+	if applied != nil {
+		task.PrivateData.SubscriptionApplied = applied
+	}
+	if changed && common.RedisEnabled {
+		if task.PrivateData.BillingSource != "subscription" {
+			syncReservedWalletQuota(task.UserId, delta)
+		}
+		if token.Id > 0 {
+			if _, err := cacheApplyTokenQuotaDelta(token.Id, token.Key, -int64(delta)); err != nil {
+				common.SysError(common.LogText("failed to sync task token balance: %s", err.Error()))
+			}
+		}
+	}
+	return changed, nil
 }

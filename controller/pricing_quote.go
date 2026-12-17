@@ -125,6 +125,9 @@ func evaluatePricingQuotes(item model.Pricing, ratio float64, scenario pricingQu
 	if len(variants) == 0 {
 		variants = []model.PricingPluginVariant{{BillingExpr: item.BillingExpr, BillingMode: item.BillingMode,
 			BillingUsageSchema: item.BillingUsageSchema, BillingUsageExamples: item.BillingUsageExamples}}
+	} else if item.OrdinaryPricing {
+		ordinary := model.PricingPluginVariant{BillingExpr: item.BillingExpr, BillingMode: item.BillingMode}
+		variants = append([]model.PricingPluginVariant{ordinary}, variants...)
 	}
 	quotes := make([]pricingQuote, 0, len(variants))
 	for _, variant := range variants {
@@ -137,7 +140,7 @@ func evaluatePricingQuotes(item model.Pricing, ratio float64, scenario pricingQu
 			quote.SupportsTokenInput = variant.BillingMode != "tiered_expr" && item.QuotaType != 1
 			if variant.BillingMode == "tiered_expr" {
 				used := billingexpr.UsedVars(variant.BillingExpr)
-				for _, name := range []string{"p", "c", "len", "cr", "cc", "cc1h", "img", "img_o", "img_cr", "ai", "ao"} {
+				for _, name := range []string{"p", "c", "len", "cr", "cc", "cc1h", "cc12h", "img", "img_o", "img_cr", "ai", "ao"} {
 					if used[name] {
 						quote.SupportsTokenInput = true
 						break

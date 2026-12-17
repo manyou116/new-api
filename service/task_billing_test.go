@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -14,12 +13,12 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
@@ -29,35 +28,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
-
-type billingObserverTestSession struct {
-	settleErr error
-	preQuota  int
-}
-
-func (session *billingObserverTestSession) Settle(int) error         { return session.settleErr }
-func (session *billingObserverTestSession) Refund(*gin.Context)      {}
-func (session *billingObserverTestSession) NeedsRefund() bool        { return false }
-func (session *billingObserverTestSession) GetPreConsumedQuota() int { return session.preQuota }
-func (session *billingObserverTestSession) Reserve(int) error        { return nil }
-
-func TestSettleBillingOnlyNotifiesObserverAfterSuccessfulSettlement(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
-	notifications := 0
-	SetBillingSettlementObserver(ctx, func(_ *relaycommon.RelayInfo, _ int) {
-		notifications++
-	})
-	info := &relaycommon.RelayInfo{Billing: &billingObserverTestSession{settleErr: errors.New("settlement failed"), preQuota: 100}}
-
-	require.Error(t, SettleBilling(ctx, info, 0))
-	assert.Zero(t, notifications)
-
-	info.Billing = &billingObserverTestSession{preQuota: 100}
-	require.NoError(t, SettleBilling(ctx, info, 0))
-	assert.Equal(t, 1, notifications)
-}
 
 func TestMain(m *testing.M) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -1145,6 +1115,7 @@ func TestRecalculate_PositiveDelta(t *testing.T) {
 	seedChargedAccounting(t, userID, channelID, tokenID, preConsumed, 1)
 
 	task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceWallet, 0)
+	require.NoError(t, task.Insert())
 
 	RecalculateTaskQuota(ctx, task, actualQuota, common.NewMessage("adaptor adjustment"))
 
@@ -1184,6 +1155,7 @@ func TestRecalculate_NegativeDelta(t *testing.T) {
 	seedChargedAccounting(t, userID, channelID, tokenID, preConsumed, 1)
 
 	task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceWallet, 0)
+	require.NoError(t, task.Insert())
 
 	RecalculateTaskQuota(ctx, task, actualQuota, common.NewMessage("adaptor adjustment"))
 
@@ -1283,6 +1255,7 @@ func TestRecalculate_Subscription_NegativeDelta(t *testing.T) {
 	seedChargedAccounting(t, userID, channelID, tokenID, preConsumed, 1)
 
 	task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceSubscription, subID)
+	require.NoError(t, task.Insert())
 
 	RecalculateTaskQuota(ctx, task, actualQuota, common.NewMessage("subscription over-charge"))
 
@@ -1593,6 +1566,7 @@ func TestSettle_NonPerCallBilling_AppliesAdaptorAdjustment(t *testing.T) {
 	seedChannel(t, channelID)
 
 	task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceWallet, 0)
+	require.NoError(t, task.Insert())
 	// PerCallBilling defaults to false
 
 	adaptor := &mockAdaptor{adjustReturn: adaptorQuota}
@@ -1611,98 +1585,55 @@ func TestSettle_NonPerCallBilling_AppliesAdaptorAdjustment(t *testing.T) {
 	assert.Equal(t, model.LogTypeRefund, log.Type)
 }
 
-func TestAdoptImageStudioPreheldBillingDoesNotDoubleDebit(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	truncate(t)
-	const userID = 920
-	seedUser(t, userID, 1000)
-
-	// Mirror submit-time wallet hold.
-	require.NoError(t, model.DecreaseUserQuotaIfEnough(userID, 200))
-	assert.Equal(t, 800, getUserQuota(t, userID))
-
-	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
-	SetImageStudioPreheldQuota(ctx, 200)
-	info := &relaycommon.RelayInfo{UserId: userID, RequestId: "req_preheld", IsPlayground: true}
-	require.Nil(t, PreConsumeBilling(ctx, 999, info))
-	require.NotNil(t, info.Billing)
-	assert.Equal(t, 200, info.Billing.GetPreConsumedQuota())
-	assert.Equal(t, 800, getUserQuota(t, userID), "preheld path must not debit again")
-
-	require.NoError(t, SettleBilling(ctx, info, 150))
-	assert.Equal(t, 850, getUserQuota(t, userID), "settle returns unused hold so net charge is actual")
-}
-
-func TestPreHoldImageStudioBillingPrefersSubscription(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	truncate(t)
-
-	const userID, subID = 921, 921
-	const walletQuota = 5000
-	const holdQuota = 200
-	seedUser(t, userID, walletQuota)
-	seedSubscription(t, subID, userID, 10000, 0)
-
-	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
-	info := &relaycommon.RelayInfo{
-		UserId:       userID,
-		RequestId:    "studio-sub-hold",
-		UsingGroup:   "default",
-		UserSetting:  dto.UserSetting{BillingPreference: "subscription_first"},
-		IsPlayground: true,
+func TestStudioHoldPublishesOnceWithoutToken(t *testing.T) {
+	for _, pref := range []string{"wallet_only", "subscription_first", "wallet_first", "subscription_only"} {
+		t.Run(pref, func(t *testing.T) {
+			truncate(t)
+			const userID = 920
+			seedUser(t, userID, 1000)
+			seedSubscription(t, 921, userID, 1000, 0)
+			require.NoError(t, model.DB.Model(&model.UserSubscription{}).Where("id = ?", 921).Update("allow_wallet_overflow", true).Error)
+			batch := &model.ImageStudioBatch{BatchID: "studio-reserve", UserID: userID, Group: "default", TotalCount: 1, BodyKey: "shared"}
+			task := makeTask(userID, 0, 0, 0, "", 0)
+			task.Status = model.TaskStatusQueued
+			task.Platform = constant.TaskPlatformImageStudio
+			task.PrivateData.RequestId = "studio-receipt"
+			task.PrivateData.StudioBodyKey = "shared"
+			require.NoError(t, model.EnqueueImageStudioBatch(batch, []*model.Task{task}, 200, pref))
+			claimed, err := model.ClaimNextImageStudioTask()
+			require.NoError(t, err)
+			require.NotNil(t, claimed)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
+			b := BindStudioTask(c, claimed)
+			info := &relaycommon.RelayInfo{UserId: userID, UsingGroup: "default", ChannelMeta: &relaycommon.ChannelMeta{ChannelId: 1}}
+			require.Nil(t, PreConsumeBilling(c, 200, info))
+			assert.True(t, info.IsPlayground)
+			assert.Equal(t, 200, b.GetPreConsumedQuota())
+			want := BillingSourceWallet
+			if pref == "subscription_first" || pref == "subscription_only" {
+				want = BillingSourceSubscription
+			}
+			assert.Equal(t, want, info.BillingSource)
+			require.NoError(t, b.Reserve(250))
+			require.NoError(t, b.Reserve(250))
+			require.NoError(t, BeginStudioSubmission(c, info))
+			require.NoError(t, SettleBilling(c, info, 150))
+			claimed.StudioTarget = b.Target
+			require.NoError(t, model.AdvanceStudioTask(claimed, model.StudioResult))
+			assert.False(t, PublishStudioResult(claimed), "a missing asset must roll back final settlement")
+			require.NoError(t, model.CreatePendingImageStudioAsset(&model.ImageStudioAsset{UserID: userID, TaskID: claimed.TaskID, ImageIndex: 1, StorageKey: "asset"}))
+			require.True(t, PublishStudioResult(claimed))
+			require.False(t, PublishStudioResult(claimed))
+			if want == BillingSourceWallet {
+				assert.Equal(t, 850, getUserQuota(t, userID))
+				assert.Zero(t, getSubscriptionUsed(t, 921))
+			} else {
+				assert.Equal(t, 1000, getUserQuota(t, userID))
+				assert.EqualValues(t, 150, getSubscriptionUsed(t, 921))
+			}
+		})
 	}
-
-	hold, apiErr := PreHoldImageStudioBilling(ctx, info, holdQuota)
-	require.Nil(t, apiErr)
-	assert.Equal(t, holdQuota, hold.Quota)
-	assert.Equal(t, BillingSourceSubscription, hold.Source)
-	assert.Equal(t, subID, hold.SubscriptionId)
-	assert.Equal(t, walletQuota, getUserQuota(t, userID), "subscription hold must not touch wallet")
-	assert.EqualValues(t, holdQuota, getSubscriptionUsed(t, subID))
-
-	SetImageStudioPreheldBilling(ctx, hold)
-	info.Billing = nil
-	require.Nil(t, PreConsumeBilling(ctx, 999, info))
-	assert.Equal(t, BillingSourceSubscription, info.BillingSource)
-	assert.EqualValues(t, holdQuota, getSubscriptionUsed(t, subID), "adopt must not pre-consume again")
-
-	require.NoError(t, SettleBilling(ctx, info, 150))
-	assert.EqualValues(t, 150, getSubscriptionUsed(t, subID))
-	assert.Equal(t, walletQuota, getUserQuota(t, userID))
-}
-
-func TestAdoptImageStudioSubscriptionPreholdSettlesWithoutTokenLookup(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	truncate(t)
-
-	const userID, subID = 922, 922
-	seedUser(t, userID, 100)
-	seedSubscription(t, subID, userID, 5000, 300)
-
-	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
-	SetDurableAsyncBilling(ctx)
-	SetImageStudioPreheldBilling(ctx, ImageStudioPrehold{
-		Quota:          300,
-		Source:         BillingSourceSubscription,
-		SubscriptionId: subID,
-		RequestId:      "studio-adopt-sub",
-	})
-
-	info := &relaycommon.RelayInfo{
-		UserId:       userID,
-		RequestId:    "studio-adopt-sub",
-		TokenId:      0,
-		TokenKey:     "",
-		IsPlayground: false, // worker path historically lost this flag
-	}
-	require.Nil(t, PreConsumeBilling(ctx, 999, info))
-	require.NotNil(t, info.Billing)
-	assert.Equal(t, BillingSourceSubscription, info.BillingSource)
-	assert.Equal(t, 300, info.Billing.GetPreConsumedQuota())
-	assert.EqualValues(t, 300, getSubscriptionUsed(t, subID), "adopt must not debit subscription again")
 }
 
 func TestSettle_TieredEvaluationFailureKeepsPreConsumedCharge(t *testing.T) {
@@ -1778,6 +1709,7 @@ func TestSettle_TieredSuccessStillRecomputes(t *testing.T) {
 
 	expression := `tier("base", u("seconds") + u("clips") * 10)`
 	task := makeTask(userID, 0, preConsumed, 0, BillingSourceWallet, 0)
+	require.NoError(t, task.Insert())
 	task.Status = model.TaskStatusSuccess
 	task.PrivateData.BillingContext.TieredSnapshot = &billingexpr.BillingSnapshot{
 		ExprString:       expression,
@@ -1852,6 +1784,7 @@ func TestSettle_TieredUsageFactsMergeCompletionOverSubmission(t *testing.T) {
 			expression := `tier("base", u("seconds") + u("clips") * 10)`
 			submissionFacts := map[string]any{"seconds": float64(5), "clips": float64(2)}
 			task := makeTask(userID, 0, preConsumed, 0, BillingSourceWallet, 0)
+			require.NoError(t, task.Insert())
 			task.PrivateData.BillingContext.TieredSnapshot = &billingexpr.BillingSnapshot{
 				ExprString:       expression,
 				ExprHash:         billingexpr.ExprHashString(expression),
@@ -1901,6 +1834,7 @@ func TestSettle_TieredSnapshotWriteBackUsesSettledFactsAndMatchedTier(t *testing
 
 	expression := `u("resolution") == "1080P" ? tier("1080P", u("seconds") * 10) : tier("720P", u("seconds") * 5)`
 	task := makeTask(userID, 0, preConsumed, 0, BillingSourceWallet, 0)
+	require.NoError(t, task.Insert())
 	task.PrivateData.BillingContext.TieredSnapshot = &billingexpr.BillingSnapshot{
 		ExprString:       expression,
 		ExprHash:         billingexpr.ExprHashString(expression),
@@ -1988,6 +1922,7 @@ func TestSettle_TokenRecalcFallsBackToCompletionTokens(t *testing.T) {
 			seedChannel(t, channelID)
 
 			task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceWallet, 0)
+			require.NoError(t, task.Insert())
 			settled := settleTaskBillingOnComplete(
 				context.Background(),
 				&mockAdaptor{},
@@ -2029,8 +1964,14 @@ func TestAdoptZeroImageStudioPreholdBoundsLaterReservation(t *testing.T) {
 	seedUser(t, userID, 100)
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
-	SetDurableAsyncBilling(ctx)
-	SetImageStudioPreheldBilling(ctx, ImageStudioPrehold{Source: BillingSourceWallet})
+	task := makeTask(userID, 0, 0, 0, "", 0)
+	task.Platform = constant.TaskPlatformImageStudio
+	task.Group = ""
+	task.StudioPhase = model.StudioPending
+	task.StudioAttempt = "lease"
+	task.PrivateData.RequestId = "unpriced"
+	require.NoError(t, task.Insert())
+	BindStudioTask(ctx, task)
 	info := &relaycommon.RelayInfo{UserId: userID, IsPlayground: true}
 	require.Nil(t, PreConsumeBilling(ctx, 0, info))
 	require.NotNil(t, info.Billing)
@@ -2040,4 +1981,35 @@ func TestAdoptZeroImageStudioPreholdBoundsLaterReservation(t *testing.T) {
 	assert.Equal(t, 40, getUserQuota(t, userID))
 	require.NoError(t, SettleBilling(ctx, info, 60))
 	assert.Equal(t, 40, getUserQuota(t, userID))
+}
+
+func TestTaskChargeUsesOnlyFundedQuotaAndOriginalPeriod(t *testing.T) {
+	truncate(t)
+	seedUser(t, 992, 1000)
+	seedSubscription(t, 992, 992, 100, 90)
+	seedToken(t, 992, 992, "task-cap", 995)
+	_, err := model.PreConsumeUserSubscription("cap", 992, "model", 0, "default", 5)
+	require.NoError(t, err)
+	task := makeTask(992, 0, 5, 992, BillingSourceSubscription, 992)
+	task.PrivateData.RequestId = "cap"
+	require.NoError(t, task.Insert())
+	_, err = model.SetSubscriptionCharge("cap", 992, 992, "default", 25, false)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.Model(&model.UserSubscription{}).Where("id = ?", 992).Update("amount_used", 98).Error)
+	for _, step := range []struct{ quote, used int }{{25, 98}, {15, 98}, {6, 94}} {
+		_, err := model.AdjustTaskCharge(task, step.quote)
+		require.NoError(t, err)
+		assert.EqualValues(t, step.used, getSubscriptionUsed(t, 992))
+		assert.Equal(t, 1000-step.quote, getTokenRemainQuota(t, 992))
+	}
+	require.NoError(t, model.DB.Model(&model.UserSubscription{}).Where("id = ?", 992).Updates(map[string]any{"quota_period": 1, "amount_used": 7}).Error)
+	stale := *task
+	changed, err := model.AdjustTaskCharge(task, 0)
+	require.NoError(t, err)
+	assert.True(t, changed)
+	changed, err = model.AdjustTaskCharge(&stale, 0)
+	require.NoError(t, err)
+	assert.False(t, changed)
+	assert.EqualValues(t, 7, getSubscriptionUsed(t, 992))
+	assert.Equal(t, 1000, getTokenRemainQuota(t, 992))
 }

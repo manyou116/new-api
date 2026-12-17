@@ -146,7 +146,8 @@ func chooseDB(envName string, isLog bool) (*gorm.DB, common.DatabaseType, error)
 				return nil, "", fmt.Errorf("%s does not support ClickHouse; use SQLite, MySQL, or PostgreSQL for the primary database and LOG_SQL_DSN for ClickHouse logs", envName)
 			}
 			common.SysLog(common.LogText("using ClickHouse as log database"))
-			db, err := gorm.Open(clickhouse.Open(normalizeClickHouseDSN(dsn)), newGormConfig(false))
+			dialect := clickHouseDialector{&clickhouse.Dialector{Config: &clickhouse.Config{DSN: normalizeClickHouseDSN(dsn)}}}
+			db, err := openDatabase(dialect, false)
 			return db, common.DatabaseTypeClickHouse, err
 		}
 		if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
@@ -154,15 +155,15 @@ func chooseDB(envName string, isLog bool) (*gorm.DB, common.DatabaseType, error)
 			common.SysLog(common.LogText("using PostgreSQL as database"))
 			// 同时关闭 pgx 隐式与 GORM 显式预处理语句:命名 prepared statement 与
 			// 事务池代理(PgBouncer/Neon/Supabase)不兼容,会触发 FATAL 08P01/42P05。
-			db, err := gorm.Open(postgresMigrationDialector{postgres.Dialector{Config: &postgres.Config{
+			db, err := openDatabase(postgresMigrationDialector{postgres.Dialector{Config: &postgres.Config{
 				DSN:                  dsn,
 				PreferSimpleProtocol: true,
-			}}}, newGormConfig(false))
+			}}}, false)
 			return db, common.DatabaseTypePostgreSQL, err
 		}
 		if strings.HasPrefix(dsn, "local") {
 			common.SysLog(common.LogText("SQL_DSN not set, using SQLite as database"))
-			db, err := gorm.Open(sqlite.Open(common.SQLitePath), newGormConfig(true))
+			db, err := openDatabase(sqliteDialector{sqlite.Dialector{DSN: common.SQLitePath}}, true)
 			return db, common.DatabaseTypeSQLite, err
 		}
 		// Use MySQL
@@ -175,12 +176,12 @@ func chooseDB(envName string, isLog bool) (*gorm.DB, common.DatabaseType, error)
 				dsn += "?parseTime=true"
 			}
 		}
-		db, err := gorm.Open(mysqlMigrationDialector{mysql.Dialector{Config: &mysql.Config{DSN: dsn}}}, newGormConfig(true))
+		db, err := openDatabase(mysqlMigrationDialector{mysql.Dialector{Config: &mysql.Config{DSN: dsn}}}, true)
 		return db, common.DatabaseTypeMySQL, err
 	}
 	// Use SQLite
 	common.SysLog(common.LogText("SQL_DSN not set, using SQLite as database"))
-	db, err := gorm.Open(sqlite.Open(common.SQLitePath), newGormConfig(true))
+	db, err := openDatabase(sqliteDialector{sqlite.Dialector{DSN: common.SQLitePath}}, true)
 	return db, common.DatabaseTypeSQLite, err
 }
 
@@ -338,7 +339,10 @@ func migrateDB() error {
 		return err
 	}
 	if err := migrateOptionPrimaryKey(DB); err != nil {
-		common.SysError(common.LogText("failed to migrate options primary key: %s", err.Error()))
+		return fmt.Errorf("migrate options primary key: %w", err)
+	}
+	if err := persistGroupSubscriptionSource(&groupSubscriptionState); err != nil {
+		return err
 	}
 
 	err := DB.AutoMigrate(
@@ -517,6 +521,41 @@ type sqliteColumnDef struct {
 	DDL  string
 }
 
+const groupSubscriptionSourceKey = "MigrationGroupSubscriptionsSourceV1"
+
+// Remember the original column layout before any DDL. On a restart the
+// presence of a new column must not be mistaken for a legacy preference.
+func persistGroupSubscriptionSource(state *groupSubscriptionMigrationState) error {
+	if !DB.Migrator().HasTable(&Option{}) {
+		return nil
+	}
+	var count int64
+	if err := DB.Model(&Option{}).Where(commonKeyCol+" = ?", "MigrationGroupSubscriptionsV1").Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	flags := [4]bool{state.planHadWalletOverflow, state.planHadLegacyFallback, state.userHadWalletOverflow, state.userHadGroupScope}
+	raw, err := common.Marshal(flags)
+	if err != nil {
+		return err
+	}
+	source := Option{Key: groupSubscriptionSourceKey, Value: string(raw)}
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&source).Error; err != nil {
+		return err
+	}
+	if err := DB.Where(commonKeyCol+" = ?", groupSubscriptionSourceKey).First(&source).Error; err != nil {
+		return err
+	}
+	var original []bool
+	if err := common.UnmarshalJsonStr(source.Value, &original); err != nil || len(original) != 4 {
+		return fmt.Errorf("invalid subscription migration source")
+	}
+	*state = groupSubscriptionMigrationState{original[0], original[1], original[2], original[3]}
+	return nil
+}
+
 type groupSubscriptionMigrationState struct {
 	planHadWalletOverflow bool
 	planHadLegacyFallback bool
@@ -608,6 +647,9 @@ func migrateGroupSubscriptionSnapshots(state groupSubscriptionMigrationState) er
 					}
 				}
 			}
+		}
+		if err := tx.Where(commonKeyCol+" = ?", groupSubscriptionSourceKey).Delete(&Option{}).Error; err != nil {
+			return err
 		}
 		return tx.Create(&Option{Key: markerKey, Value: "done"}).Error
 	})
@@ -707,6 +749,7 @@ func ensureSubscriptionPlanTableSQLite() error {
 		createSQL := `CREATE TABLE ` + "`" + tableName + "`" + ` (
 ` + "`id`" + ` integer,
 ` + "`title`" + ` varchar(128) NOT NULL,
+` + "`card_theme`" + ` varchar(16),
 ` + "`subtitle`" + ` varchar(255) DEFAULT '',
 ` + "`price_amount`" + ` decimal(10,6) NOT NULL,
 ` + "`currency`" + ` varchar(8) NOT NULL DEFAULT 'USD',
@@ -746,6 +789,7 @@ PRIMARY KEY (` + "`id`" + `)
 	}
 	required := []sqliteColumnDef{
 		{Name: "title", DDL: "`title` varchar(128) NOT NULL"},
+		{Name: "card_theme", DDL: "`card_theme` varchar(16)"},
 		{Name: "subtitle", DDL: "`subtitle` varchar(255) DEFAULT ''"},
 		{Name: "price_amount", DDL: "`price_amount` decimal(10,6) NOT NULL"},
 		{Name: "currency", DDL: "`currency` varchar(8) NOT NULL DEFAULT 'USD'"},
@@ -1021,13 +1065,13 @@ func PingDB() error {
 	sqlDB, err := DB.DB()
 	if err != nil {
 		log.Print(common.LogText("Error getting sql.DB from GORM: %v", err))
-		return err
+		return protectDatabaseError(err)
 	}
 
 	err = sqlDB.Ping()
 	if err != nil {
 		log.Print(common.LogText("Error pinging DB: %v", err))
-		return err
+		return protectDatabaseError(err)
 	}
 
 	lastPingTime = time.Now()

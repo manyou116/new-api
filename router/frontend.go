@@ -87,10 +87,13 @@ func legacyPage(p string) bool {
 		return true
 	}
 	switch p {
-	case "/sign-in", "/sign-up", "/forgot-password", "/otp", "/user/reset", "/oauth", "/pricing", "/rankings", "/about", "/setup", "/user-agreement", "/privacy-policy", "/401", "/403", "/404", "/500", "/503", "/forbidden", "/channels", "/system-info", "/task-plugins", "/redemption-codes", "/users", "/chat2link", "/dashboard", "/security", "/playground", "/usage-logs", "/models", "/system-settings", "/console", "/subscriptions":
+	case "/sign-in", "/sign-up", "/forgot-password", "/otp", "/user/reset", "/oauth", "/pricing", "/rankings", "/about", "/setup", "/user-agreement", "/privacy-policy", "/401", "/403", "/404", "/500", "/503", "/forbidden", "/channels", "/system-info", "/task-plugins", "/request-processing", "/redemption-codes", "/users", "/chat2link", "/dashboard", "/security", "/playground", "/usage-logs", "/models", "/system-settings", "/console", "/subscriptions":
 		return true
 	}
 	parts := strings.Split(strings.Trim(p, "/"), "/")
+	if len(parts) == 4 && parts[0] == "oauth" && parts[1] == "plugin" && parts[2] != "" && parts[3] == "callback" {
+		return true
+	}
 	if len(parts) == 2 {
 		switch parts[0] {
 		case "oauth", "chat", "pricing", "dashboard", "usage-logs", "models", "errors":

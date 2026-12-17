@@ -10,7 +10,7 @@ type BillingSettler interface {
 	Settle(actualQuota int) error
 
 	// Refund 退还所有预扣费额度（资金来源 + 令牌），幂等安全。
-	// 通过 gopool 异步执行。如果已经结算或退款则不做任何操作。
+	// 如果已经结算或退款则不做任何操作。
 	Refund(c *gin.Context)
 
 	// NeedsRefund 返回会话是否存在需要退还的预扣状态（未结算且未退款）。
@@ -21,4 +21,8 @@ type BillingSettler interface {
 
 	// Reserve 将预扣额度补到目标值；若目标值不高于当前预扣额度则不做任何事。
 	Reserve(targetQuota int) error
+
+	// ReserveBeforeSubmit 与 Reserve 相同，用于发起上游请求前价格已经确定的补扣
+	// （例如任务重试换到更贵的渠道）：钱包余额不足时返回额度不足，不记为欠费。
+	ReserveBeforeSubmit(targetQuota int) error
 }

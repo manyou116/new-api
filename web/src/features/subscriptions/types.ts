@@ -23,6 +23,7 @@ import { z } from 'zod'
 // ============================================================================
 
 export const subscriptionPlanSchema = z.object({
+  updated_at: z.number().optional(),
   id: z.number(),
   title: z.string(),
   subtitle: z.string().optional(),

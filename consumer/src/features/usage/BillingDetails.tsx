@@ -21,6 +21,7 @@ export function BillingDetails(props: { other: string; amount?: string; siteStat
     ['cache_write_tokens', 'Cache write tokens'],
     ['cache_creation_tokens_5m', 'Cache write tokens (5m)'],
     ['cache_creation_tokens_1h', 'Cache write tokens (1h)'],
+    ['cache_creation_tokens_12h', 'Cache write tokens'],
     ['image_cache_tokens', 'Image cache tokens'],
     ['image_output', 'Image tokens'],
     ['audio_input_token_count', 'Audio input tokens'],
@@ -34,6 +35,7 @@ export function BillingDetails(props: { other: string; amount?: string; siteStat
     ['cache_creation_ratio', 'Cache write multiplier'],
     ['cache_creation_ratio_5m', 'Cache write multiplier (5m)'],
     ['cache_creation_ratio_1h', 'Cache write multiplier (1h)'],
+    ['cache_creation_ratio_12h', 'Cache write multiplier'],
   ] as const
   let mode = t('Not recorded')
   if (details.billing_mode === 'tiered_expr') mode = t('Dynamic pricing')
@@ -66,6 +68,7 @@ export function BillingDetails(props: { other: string; amount?: string; siteStat
     ['cr', 'Billable cache read tokens'],
     ['cc', 'Billable cache write tokens'],
     ['cc1h', 'Billable cache write tokens (1h)'],
+    ['cc12h', 'Billable cache write tokens'],
     ['img', 'Billable image input tokens'],
     ['img_o', 'Billable image output tokens'],
     ['img_cr', 'Billable image cache tokens'],
@@ -91,7 +94,7 @@ export function BillingDetails(props: { other: string; amount?: string; siteStat
           if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
           return (
             <div key={key}>
-              <dt>{t(label)}</dt>
+              <dt>{t(label)}{key.endsWith('12h') && ' (12h)'}</dt>
               <dd>{formatNumber(value, locale)}</dd>
             </div>
           )
@@ -107,7 +110,7 @@ export function BillingDetails(props: { other: string; amount?: string; siteStat
           if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
           return (
             <div key={key}>
-              <dt>{t(label)}</dt>
+              <dt>{t(label)}{key.endsWith('12h') && ' (12h)'}</dt>
               <dd>{formatNumber(value, locale)}×</dd>
             </div>
           )
@@ -166,7 +169,7 @@ export function BillingDetails(props: { other: string; amount?: string; siteStat
               if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
               return (
                 <div key={key}>
-                  <dt>{t(label)}</dt>
+                  <dt>{t(label)}{key.endsWith('12h') && ' (12h)'}</dt>
                   <dd>{formatNumber(value, locale)}</dd>
                 </div>
               )

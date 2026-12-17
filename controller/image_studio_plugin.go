@@ -60,18 +60,7 @@ func prepareImageStudioPlugin(c *gin.Context) (*pluginruntime.PinnedEndpoint, er
 	if err != nil {
 		return nil, err
 	}
-	matched := false
-	for _, candidate := range pinned.Candidates {
-		if candidate.Plugin == nil {
-			continue
-		}
-		if slices.Contains(candidate.Plugin.Meta.ChannelTypes, ch.Type) ||
-			((ch.Type == constant.ChannelTypeTaskPlugin || ch.Type == constant.ChannelTypeNewAPI) && ch.GetSetting().BindsTaskPlugin(candidate.Plugin.Meta.Key)) {
-			matched = true
-			break
-		}
-	}
-	if !matched {
+	if pinned.Plugin == nil || !middleware.ChannelServesPinnedEndpoint(c, ch, pinned.Plugin.Meta.Key) {
 		delete(c.Keys, pluginruntime.ContextKeyPinnedEndpoint)
 		delete(c.Keys, pluginruntime.ContextKeyPinnedPlugin)
 		return nil, nil
@@ -160,22 +149,10 @@ func estimateImageStudioPluginQuota(c *gin.Context, imageRequest *dto.ImageReque
 // persistImageStudioPluginSnapshot never changes lifecycle or billing columns.
 func persistImageStudioPluginSnapshot(task *model.Task, payload *imageStudioTaskPayload) error {
 	task.SetData(payload)
-	result := model.DB.Model(&model.Task{}).Where("id = ? AND status = ?", task.ID, model.TaskStatusInProgress).
-		Updates(map[string]any{"data": task.Data, "updated_at": time.Now().Unix()})
-	if result.Error != nil {
-		return result.Error
+	if task.StudioPhase != model.StudioPolling {
+		return errors.New("unexpected studio polling phase")
 	}
-	// MySQL may report zero changed rows for an identical checkpoint.
-	var count int64
-	if result.RowsAffected == 0 {
-		if err := model.DB.Model(&model.Task{}).Where("id = ? AND status = ?", task.ID, model.TaskStatusInProgress).Count(&count).Error; err != nil {
-			return err
-		}
-		if count == 0 {
-			return errors.New("image studio task is no longer running")
-		}
-	}
-	return nil
+	return model.AdvanceStudioTask(task, model.StudioPolling)
 }
 
 // executeImageStudioPlugin shares the task adaptor, but Studio alone owns persistence,
@@ -204,30 +181,19 @@ func executeImageStudioPlugin(c *gin.Context, writer *imageStudioResponseWriter,
 	info.IsPlayground = true
 	info.ImageRequestCount = 1
 	info.InitChannelMeta(c)
+	studio := service.StudioBillingFor(c)
+	if studio == nil || studio.Task != task || task.StudioAttempt == "" {
+		return true, errors.New("studio task has no active reservation")
+	}
+	studio.Bind(info)
 	snapshot := payload.Plugin
 	if snapshot == nil {
 		snapshot = &imageStudioPluginSnapshot{Key: pinned.Plugin.Meta.Key, Version: pinned.Plugin.Meta.Version}
 		payload.Plugin = snapshot
-		if err := persistImageStudioPluginSnapshot(task, &payload); err != nil {
-			return true, err
-		}
+		task.SetData(payload)
 		platform, adaptor, taskErr := relay.EstimateTaskSubmission(c, info)
 		if taskErr != nil {
 			return true, errors.New(taskErr.Message)
-		}
-		info.BillingSource = task.PrivateData.BillingSource
-		info.SubscriptionId = task.PrivateData.SubscriptionId
-		persistImageStudioBillingSnapshot(task, info, task.Quota)
-		checkpoint, err := common.Marshal(payload)
-		if err != nil {
-			return true, err
-		}
-		if err := service.SettleImageStudioPluginTask(c, task, max(task.Quota, info.PriceData.Quota), checkpoint); err != nil {
-			return true, err
-		}
-		service.SetImageStudioPreheldBilling(c, service.ImageStudioPrehold{Quota: task.Quota, Source: task.PrivateData.BillingSource, SubscriptionId: task.PrivateData.SubscriptionId, RequestId: task.PrivateData.RequestId})
-		if apiErr := service.PreConsumeBilling(c, info.PriceData.Quota, info); apiErr != nil {
-			return true, apiErr
 		}
 		result, taskErr := relay.SubmitEstimatedTask(c, info, platform, adaptor)
 		if taskErr != nil {
@@ -238,7 +204,8 @@ func executeImageStudioPlugin(c *gin.Context, writer *imageStudioResponseWriter,
 		snapshot.State = result.PluginState
 		snapshot.Result = result.Immediate
 		snapshot.Quota = result.Quota
-		if err := persistImageStudioPluginSnapshot(task, &payload); err != nil {
+		task.SetData(payload)
+		if err := model.AdvanceStudioTask(task, model.StudioPolling); err != nil {
 			return true, err
 		}
 	} else {
@@ -256,12 +223,17 @@ func executeImageStudioPlugin(c *gin.Context, writer *imageStudioResponseWriter,
 			info.PriceData.ReplaceOtherRatios(billing.OtherRatios)
 			info.TieredBillingSnapshot = billing.TieredSnapshot
 		}
-		if !snapshot.Settled {
-			service.SetImageStudioPreheldBilling(c, service.ImageStudioPrehold{Quota: task.Quota, Source: task.PrivateData.BillingSource, SubscriptionId: task.PrivateData.SubscriptionId, RequestId: task.PrivateData.RequestId})
-			if apiErr := service.PreConsumeBilling(c, task.Quota, info); apiErr != nil {
-				return true, apiErr
-			}
+		if task.StudioPhase != model.StudioPolling {
+			return true, errors.New("image task has no polling claim")
 		}
+	}
+	pollKey := info.ApiKey
+	if task.PrivateData.CredentialAccount != "" {
+		channel, err := model.CacheGetChannel(task.ChannelId)
+		if err != nil {
+			return true, err
+		}
+		pollKey = channel.Key
 	}
 	adaptor := taskplugin.New(pinned.Plugin)
 	adaptor.Init(info)
@@ -279,7 +251,7 @@ func executeImageStudioPlugin(c *gin.Context, writer *imageStudioResponseWriter,
 		}
 		viewTask.Data = snapshot.Data
 		viewTask.PrivateData.PluginState = snapshot.State
-		response, fetchErr := adaptor.FetchTaskWithContext(c.Request.Context(), info.ChannelBaseUrl, info.ApiKey, &viewTask, info.ChannelSetting.Proxy)
+		response, fetchErr := adaptor.FetchTaskWithContext(c.Request.Context(), info.ChannelBaseUrl, pollKey, &viewTask, info.ChannelSetting.Proxy)
 		if fetchErr != nil {
 			pollFailures++
 			if constant.TaskPollMaxFailures > 0 && pollFailures >= constant.TaskPollMaxFailures {
@@ -328,6 +300,9 @@ func executeImageStudioPlugin(c *gin.Context, writer *imageStudioResponseWriter,
 		}
 	}
 	if snapshot.Result.Status == model.TaskStatusFailure {
+		if err := model.AdvanceStudioTask(task, model.StudioRejected); err != nil {
+			return true, err
+		}
 		return true, errors.New(snapshot.Result.Reason)
 	}
 	viewTask.Data = snapshot.Data
@@ -372,39 +347,22 @@ func executeImageStudioPlugin(c *gin.Context, writer *imageStudioResponseWriter,
 			}
 		}
 	}
-	if !snapshot.Settled {
-		snapshot.Quota = quota
-		snapshot.Settled = true
-		checkpoint, err := common.Marshal(payload)
-		if err != nil {
-			return true, err
-		}
-		if err := service.SettleImageStudioPluginTask(c, task, quota, checkpoint); err != nil {
-			return true, err
-		}
+	if err := studio.Settle(quota); err != nil {
+		return true, err
 	}
-
-	info.PriceData.Quota = snapshot.Quota
-	task.Quota = snapshot.Quota
+	snapshot.Quota = quota
+	task.SetData(payload)
 	if !snapshot.Logged {
-		alreadyLogged := false
-		if common.LogConsumeEnabled {
-			var count int64
-			if err := model.LOG_DB.Model(&model.Log{}).Where("user_id = ? AND type = ? AND request_id = ?", task.UserId, model.LogTypeConsume, task.PrivateData.RequestId).Limit(1).Count(&count).Error; err != nil {
-				logger.LogWarn(c, "image studio accounting lookup failed after successful generation")
-				return true, nil
+		studio.AfterPublish = func() {
+			// A legacy task may have recorded consumption before publication.
+			if snapshot.Settled && common.LogConsumeEnabled {
+				var count int64
+				if err := model.LOG_DB.Model(&model.Log{}).Where("user_id = ? AND type = ? AND request_id = ?", task.UserId, model.LogTypeConsume, task.PrivateData.RequestId).Count(&count).Error; err != nil || count != 0 {
+					return
+				}
 			}
-			alreadyLogged = count > 0
-		}
-		if !alreadyLogged {
+			info.PriceData.Quota = task.Quota
 			service.LogTaskConsumption(c, info, task)
-		}
-		// The log database and quota statistics may be separate databases. The
-		// request id prevents replaying completed accounting after a restart;
-		// this checkpoint does not claim an atomic cross-database transaction.
-		snapshot.Logged = true
-		if err := persistImageStudioPluginSnapshot(task, &payload); err != nil {
-			logger.LogWarn(c, "image studio accounting checkpoint failed after successful generation")
 		}
 	}
 	return true, nil

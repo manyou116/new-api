@@ -16,128 +16,155 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Pencil, Plus, Search } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Plus, Search } from 'lucide-react'
+import { useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { StaticDataTable, StaticRowActions } from '@/components/data-table'
+import { StaticDataTable } from '@/components/data-table/static/static-data-table'
+import { StaticRowActions } from '@/components/data-table/static/static-row-actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { toIntlLocale } from '@/i18n/languages'
-import { formatNumber } from '@/lib/format'
 
-import {
-  getRateLimitRuleKey,
-  type RateLimitRule,
-  type RateLimitSelection,
-} from './lib/rate-limit-rules'
-import { RateLimitDialog } from './rate-limit-dialog'
+import { safeJsonParseWithValidation } from '../utils/json-parser'
+import { isObjectRecord } from '../utils/json-validators'
+import { RateLimitDialog, type RateLimitEntryData } from './rate-limit-dialog'
 
 type RateLimitVisualEditorProps = {
-  rules: RateLimitRule[]
-  onChange: (rules: RateLimitRule[]) => void
-  groupNames?: string[]
-  modelNames?: string[]
+  value: string
+  onChange: (value: string) => void
 }
 
-export function RateLimitVisualEditor(props: RateLimitVisualEditorProps) {
-  const { t, i18n } = useTranslation()
-  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+type RateLimitEntry = RateLimitEntryData
+
+export function RateLimitVisualEditor({
+  value,
+  onChange,
+}: RateLimitVisualEditorProps) {
+  const { t } = useTranslation()
   const [searchText, setSearchText] = useState('')
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [editData, setEditData] = useState<RateLimitRule | null>(null)
-  const allGroupsLabel = t('All groups')
-  const allModelsLabel = t('All models')
-  const filteredRules = useMemo(() => {
-    const search = searchText.toLowerCase().trim()
-    return props.rules.filter(
-      (rule) =>
-        (rule.group ?? allGroupsLabel).toLowerCase().includes(search) ||
-        (rule.model ?? allModelsLabel).toLowerCase().includes(search)
-    )
-  }, [props.rules, searchText, allGroupsLabel, allModelsLabel])
+  const [editData, setEditData] = useState<RateLimitEntry | null>(null)
 
-  const handleSave = (selection: RateLimitSelection) => {
-    const editKey = editData ? getRateLimitRuleKey(editData) : null
-    const next = props.rules.filter(
-      (rule) => getRateLimitRuleKey(rule) !== editKey
+  const rateLimits = useMemo(() => {
+    if (!value || value.trim() === '') return []
+
+    const parsed = safeJsonParseWithValidation<Record<string, unknown>>(value, {
+      fallback: {},
+      validator: isObjectRecord,
+      validatorMessage: 'Rate limits must be a JSON object',
+      context: 'rate limits',
+    })
+
+    return Object.entries(parsed)
+      .map(([groupName, limits]) => {
+        if (
+          Array.isArray(limits) &&
+          limits.length === 2 &&
+          typeof limits[0] === 'number' &&
+          typeof limits[1] === 'number'
+        ) {
+          return {
+            groupName,
+            maxRequests: limits[0],
+            maxSuccess: limits[1],
+          }
+        }
+        return null
+      })
+      .filter((item): item is RateLimitEntry => item !== null)
+  }, [value])
+
+  const filteredRateLimits = useMemo(() => {
+    if (!searchText) return rateLimits
+    const lowerSearch = searchText.toLowerCase()
+    return rateLimits.filter((limit) =>
+      limit.groupName.toLowerCase().includes(lowerSearch)
     )
-    const groups = selection.groups.length ? selection.groups : [null]
-    const models = selection.models.length ? selection.models : [null]
-    for (const group of groups) {
-      for (const model of models) {
-        next.push({
-          group,
-          model,
-          maxRequests: selection.maxRequests,
-          maxSuccess: selection.maxSuccess,
-        })
-      }
+  }, [rateLimits, searchText])
+
+  const handleSave = (data: RateLimitEntryData) => {
+    const parsed = safeJsonParseWithValidation<Record<string, unknown>>(value, {
+      fallback: {},
+      validator: isObjectRecord,
+      silent: true,
+    })
+
+    if (editData && editData.groupName !== data.groupName) {
+      delete parsed[editData.groupName]
     }
-    props.onChange(next)
+
+    parsed[data.groupName] = [data.maxRequests, data.maxSuccess]
+
+    onChange(JSON.stringify(parsed, null, 2))
   }
-  const handleDelete = (rule: RateLimitRule) => {
-    if (rule.group === null && rule.model === null) return
-    const key = getRateLimitRuleKey(rule)
-    props.onChange(
-      props.rules.filter((existing) => getRateLimitRuleKey(existing) !== key)
-    )
+
+  const handleDelete = (groupName: string) => {
+    const parsed = safeJsonParseWithValidation<Record<string, unknown>>(value, {
+      fallback: {},
+      validator: isObjectRecord,
+      silent: true,
+    })
+
+    delete parsed[groupName]
+
+    onChange(JSON.stringify(parsed, null, 2))
+  }
+
+  const handleEdit = (limit: RateLimitEntry) => {
+    setEditData(limit)
+    setDialogOpen(true)
+  }
+
+  const handleAdd = () => {
+    setEditData(null)
+    setDialogOpen(true)
   }
 
   return (
     <div className='space-y-4'>
       <div className='flex items-center gap-4'>
         <div className='relative flex-1'>
-          <Search
-            aria-hidden='true'
-            className='text-muted-foreground absolute top-2.5 left-2.5 h-4 w-4'
-          />
+          <Search className='text-muted-foreground absolute top-2.5 left-2.5 h-4 w-4' />
           <Input
-            aria-label={t('Search groups or models...')}
-            placeholder={t('Search groups or models...')}
+            placeholder={t('Search group names...')}
             value={searchText}
-            onChange={(event) => setSearchText(event.target.value)}
+            onChange={(e) => setSearchText(e.target.value)}
             className='pl-9'
           />
         </div>
-        <Button
-          type='button'
-          onClick={() => {
-            setEditData(null)
-            setDialogOpen(true)
-          }}
-        >
+        <Button onClick={handleAdd}>
           <Plus className='mr-2 h-4 w-4' />
-          {t('Add rule')}
+          {t('Add group')}
         </Button>
       </div>
+
       <StaticDataTable
-        data={filteredRules}
-        getRowKey={getRateLimitRuleKey}
-        emptyContent={t('No rules match your search')}
+        data={filteredRateLimits}
+        getRowKey={(limit) => limit.groupName}
+        emptyContent={
+          searchText
+            ? t('No groups match your search')
+            : t(
+                'No group-based rate limits configured. Click "Add group" to get started.'
+              )
+        }
         columns={[
           {
-            id: 'groups',
-            header: t('Groups'),
+            id: 'group',
+            header: t('Group Name'),
             cellClassName: 'font-medium',
-            cell: (rule) => rule.group ?? allGroupsLabel,
-          },
-          {
-            id: 'models',
-            header: t('Models'),
-            cellClassName: 'font-medium',
-            cell: (rule) => rule.model ?? allModelsLabel,
+            cell: (limit) => limit.groupName,
           },
           {
             id: 'max-requests',
             header: t('Max Requests (incl. failures)'),
             className: 'text-right',
             cellClassName: 'text-right',
-            cell: (rule) => (
+            cell: (limit) => (
               <span className='font-mono'>
-                {rule.maxRequests === 0
+                {limit.maxRequests === 0
                   ? t('Unlimited')
-                  : formatNumber(rule.maxRequests, locale)}
+                  : limit.maxRequests.toLocaleString()}
               </span>
             ),
           },
@@ -146,11 +173,9 @@ export function RateLimitVisualEditor(props: RateLimitVisualEditorProps) {
             header: t('Max Success'),
             className: 'text-right',
             cellClassName: 'text-right',
-            cell: (rule) => (
+            cell: (limit) => (
               <span className='font-mono'>
-                {rule.maxSuccess === 0
-                  ? t('Unlimited')
-                  : formatNumber(rule.maxSuccess, locale)}
+                {limit.maxSuccess.toLocaleString()}
               </span>
             ),
           },
@@ -159,49 +184,24 @@ export function RateLimitVisualEditor(props: RateLimitVisualEditorProps) {
             header: t('Actions'),
             className: 'text-right',
             cellClassName: 'text-right',
-            cell: (rule) => {
-              if (rule.group === null && rule.model === null) {
-                return (
-                  <div className='flex justify-end'>
-                    <Button
-                      type='button'
-                      variant='ghost'
-                      size='icon-sm'
-                      aria-label={t('Edit')}
-                      onClick={() => {
-                        setEditData(rule)
-                        setDialogOpen(true)
-                      }}
-                    >
-                      <Pencil />
-                    </Button>
-                  </div>
-                )
-              }
-              return (
-                <StaticRowActions
-                  editLabel={t('Edit')}
-                  deleteLabel={t('Delete')}
-                  menuLabel={t('Open menu')}
-                  onEdit={() => {
-                    setEditData(rule)
-                    setDialogOpen(true)
-                  }}
-                  onDelete={() => handleDelete(rule)}
-                />
-              )
-            },
+            cell: (limit) => (
+              <StaticRowActions
+                editLabel={t('Edit')}
+                deleteLabel={t('Delete')}
+                menuLabel={t('Open menu')}
+                onEdit={() => handleEdit(limit)}
+                onDelete={() => handleDelete(limit.groupName)}
+              />
+            ),
           },
         ]}
       />
+
       <RateLimitDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onSave={handleSave}
         editData={editData}
-        existingRules={props.rules}
-        groupNames={props.groupNames}
-        modelNames={props.modelNames}
       />
     </div>
   )

@@ -169,7 +169,22 @@ export function SubscriptionsMutateDrawer({
     try {
       const payload = formValuesToPlanPayload(values)
       if (isEdit && currentRow?.plan?.id) {
-        const res = await updatePlan(currentRow.plan.id, payload)
+        const original = formValuesToPlanPayload(
+          planToFormValues(currentRow.plan)
+        )
+        const changes = Object.fromEntries(
+          Object.entries(payload.plan).filter(
+            ([key, value]) =>
+              original.plan[key as keyof typeof original.plan] !== value
+          )
+        )
+        if (Object.keys(changes).length === 0) {
+          onOpenChange(false)
+          return
+        }
+        const res = await updatePlan(currentRow.plan.id, {
+          plan: { ...changes, updated_at: currentRow.plan.updated_at },
+        })
         if (res.success) {
           toast.success(t('Update succeeded'))
           onOpenChange(false)

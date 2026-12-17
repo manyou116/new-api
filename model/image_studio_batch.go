@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -85,6 +86,104 @@ type ImageStudioBatchSummary struct {
 	UpdatedAt     int64                  `json:"updated_at"`
 }
 
+// EnqueueImageStudioBatch commits every child, its funding and the ordered
+// membership together. A worker cannot observe a partial submission.
+func EnqueueImageStudioBatch(batch *ImageStudioBatch, tasks []*Task, quota int, preference string) error {
+	if batch == nil || batch.UserID <= 0 || batch.BodyKey == "" || len(tasks) == 0 || len(tasks) != batch.TotalCount || len(tasks) > constant.ImageStudioMaxBatchSize || quota < 0 || quota > common.MaxQuota {
+		return errors.New("invalid image studio submission")
+	}
+	now := GetDBTimestamp()
+	batch.CreatedAt, batch.UpdatedAt = now, now
+	batch.Status = ImageStudioBatchStatusQueued
+	pref := common.NormalizeBillingPreference(preference)
+	walletTotal := 0
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(batch).Error; err != nil {
+			return err
+		}
+		for index, task := range tasks {
+			if task == nil || task.UserId != batch.UserID || task.Group != batch.Group || task.PrivateData.StudioBodyKey != batch.BodyKey || task.Platform != constant.TaskPlatformImageStudio || task.Status != TaskStatusQueued || task.PrivateData.RequestId == "" {
+				return errors.New("invalid studio batch member")
+			}
+			task.StudioPhase = StudioPending
+			if quota > 0 {
+				if err := reserveStudioTaskTx(tx, task, quota, pref, now); err != nil {
+					return err
+				}
+				if task.PrivateData.BillingSource == "wallet" {
+					walletTotal += quota
+				}
+			}
+			if err := tx.Create(task).Error; err != nil {
+				return err
+			}
+			if err := tx.Create(&ImageStudioBatchItem{BatchDBID: batch.ID, TaskDBID: task.ID, BatchIndex: index + 1}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err == nil {
+		syncReservedWalletQuota(batch.UserID, walletTotal)
+	}
+	return err
+}
+
+// A failed database operation aborts the whole batch. Only an exhausted
+// eligible source permits trying the other source.
+func reserveStudioTaskTx(tx *gorm.DB, task *Task, quota int, pref string, now int64) error {
+	sources := []string{"subscription", "wallet"}
+	switch pref {
+	case "wallet_only":
+		sources = []string{"wallet"}
+	case "subscription_only":
+		sources = []string{"subscription"}
+	case "wallet_first":
+		sources = []string{"wallet", "subscription"}
+	}
+	for _, source := range sources {
+		switch source {
+		case "subscription":
+			var receipt SubscriptionPreConsumeResult
+			err := preConsumeSubscriptionTx(tx, task.PrivateData.RequestId, task.UserId, task.Group, int64(quota), now, &receipt)
+			if errors.Is(err, ErrNoActiveSubscription) || errors.Is(err, ErrSubscriptionInsufficient) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			task.PrivateData.SubscriptionId = receipt.UserSubscriptionId
+			result := tx.Model(&SubscriptionPreConsumeRecord{}).Where("request_id = ? AND (task_id IS NULL OR task_id = ?)", task.PrivateData.RequestId, "").Update("task_id", task.TaskID)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return errors.New("studio reservation already belongs to another task")
+			}
+		case "wallet":
+			allowed, err := walletOverflowAllowedTx(tx, task.UserId, task.Group, now)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				continue
+			}
+			ok, err := reserveUserQuotaDB(tx, task.UserId, quota)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+		}
+		task.PrivateData.BillingSource = source
+		task.PrivateData.StudioHeldQuota = quota
+		task.Quota = quota
+		return nil
+	}
+	return ErrInsufficientUserQuota
+}
+
 func CreateImageStudioBatch(batch *ImageStudioBatch) error {
 	if batch == nil || batch.UserID <= 0 || strings.TrimSpace(batch.BatchID) == "" || batch.TotalCount <= 0 {
 		return errors.New("invalid image studio batch")
@@ -100,31 +199,73 @@ func CreateImageStudioBatch(batch *ImageStudioBatch) error {
 	return DB.Create(batch).Error
 }
 
-func transitionImageStudioBatchStatus(batchDBID int64, from, to ImageStudioBatchStatus) error {
-	if batchDBID <= 0 {
-		return errors.New("invalid image studio batch id")
+// RecoverSubmittingStudioBatch is only needed for pre-upgrade submissions.
+// Resolve the gate and any partial children together, before refunding.
+func RecoverSubmittingStudioBatch(batchID int64, reason string) (bool, []*Task, error) {
+	var failed []*Task
+	activated := false
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var batch ImageStudioBatch
+		if err := lockForUpdate(tx).Where("id = ? AND status = ?", batchID, ImageStudioBatchStatusSubmitting).First(&batch).Error; err != nil {
+			return err
+		}
+		var items []ImageStudioBatchItem
+		if err := tx.Where("batch_db_id = ?", batchID).Order("batch_index").Find(&items).Error; err != nil {
+			return err
+		}
+		complete := len(items) > 0 && len(items) == batch.TotalCount
+		for index, item := range items {
+			var task Task
+			res := lockForUpdate(tx).Where("id = ? AND user_id = ? AND platform = ?", item.TaskDBID, batch.UserID, constant.TaskPlatformImageStudio).Limit(1).Find(&task)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected != 1 || task.Status != TaskStatusQueued {
+				complete = false
+				continue
+			}
+			if item.BatchIndex != index+1 || task.PrivateData.StudioBodyKey != batch.BodyKey || task.Group != batch.Group {
+				complete = false
+			}
+			failed = append(failed, &task)
+		}
+		now := common.GetTimestamp()
+		next := ImageStudioBatchStatusFailed
+		if complete {
+			next = ImageStudioBatchStatusQueued
+		}
+		change := tx.Model(&batch).Where("status = ?", ImageStudioBatchStatusSubmitting).Updates(map[string]any{"status": next, "updated_at": now})
+		if change.Error != nil {
+			return change.Error
+		}
+		if change.RowsAffected != 1 {
+			return errors.New("studio batch was already resolved")
+		}
+		if complete {
+			activated = true
+			failed = nil
+			return nil
+		}
+		for _, task := range failed {
+			task.Status = TaskStatusFailure
+			task.FailReason = reason
+			task.Progress = "100%"
+			task.FinishTime = now
+			task.UpdatedAt = now
+			r := tx.Model(task).Where("status = ?", TaskStatusQueued).Select("status", "progress", "fail_reason", "finish_time", "updated_at").Updates(task)
+			if r.Error != nil {
+				return r.Error
+			}
+			if r.RowsAffected != 1 {
+				return errors.New("studio child changed during recovery")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return false, nil, err
 	}
-	result := DB.Model(&ImageStudioBatch{}).
-		Where("id = ? AND status = ?", batchDBID, from).
-		Updates(map[string]any{
-			"status":     to,
-			"updated_at": time.Now().Unix(),
-		})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return errors.New("image studio batch status transition lost")
-	}
-	return nil
-}
-
-func ActivateImageStudioBatch(batchDBID int64) error {
-	return transitionImageStudioBatchStatus(batchDBID, ImageStudioBatchStatusSubmitting, ImageStudioBatchStatusQueued)
-}
-
-func FailSubmittingImageStudioBatch(batchDBID int64) error {
-	return transitionImageStudioBatchStatus(batchDBID, ImageStudioBatchStatusSubmitting, ImageStudioBatchStatusFailed)
+	return activated, failed, nil
 }
 
 func ListStaleSubmittingImageStudioBatches(cutoff int64, limit int) ([]*ImageStudioBatch, error) {
@@ -462,7 +603,7 @@ func RefreshImageStudioBatch(batchDBID int64) (*ImageStudioBatchSummary, error) 
 	}
 	if batch.Status == ImageStudioBatchStatusSubmitting {
 		// Public summaries intentionally expose an in-flight submit as queued, but
-		// only ActivateImageStudioBatch may open the worker claim gate.
+		// only complete batches may open the worker claim gate.
 		return summary, nil
 	}
 	if summary.Status != batch.Status {
@@ -579,4 +720,27 @@ func DeleteImageStudioBatch(batchDBID int64) error {
 		}
 		return tx.Delete(&ImageStudioBatch{}, batchDBID).Error
 	})
+}
+
+// A formerly free channel may become paid between queueing and execution.
+func FundUnpricedStudioTask(task *Task, quota int, preference string) error {
+	now := GetDBTimestamp()
+	var stored Task
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if err := lockForUpdate(tx).Where("id = ? AND user_id = ? AND platform = ? AND status = ? AND studio_attempt = ? AND studio_phase = ? AND quota = 0", task.ID, task.UserId, constant.TaskPlatformImageStudio, TaskStatusInProgress, task.StudioAttempt, StudioPending).First(&stored).Error; err != nil {
+			return err
+		}
+		if err := reserveStudioTaskTx(tx, &stored, quota, common.NormalizeBillingPreference(preference), now); err != nil {
+			return err
+		}
+		return tx.Model(&stored).Select("Quota", "PrivateData").Updates(&stored).Error
+	})
+	if err != nil {
+		return err
+	}
+	if stored.PrivateData.BillingSource == "wallet" {
+		syncReservedWalletQuota(task.UserId, quota)
+	}
+	task.Quota, task.PrivateData = stored.Quota, stored.PrivateData
+	return nil
 }

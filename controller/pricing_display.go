@@ -116,7 +116,7 @@ func collectTokenRates(node ast.Node, ratio float64, prices map[string]float64, 
 	var key string
 	if variable, ok := binary.Left.(*ast.IdentifierNode); ok {
 		switch variable.Value {
-		case "p", "c", "cr", "cc", "cc1h", "img", "img_o", "img_cr", "ai", "ao":
+		case "p", "c", "cr", "cc", "cc1h", "cc12h", "img", "img_o", "img_cr", "ai", "ao":
 			key = variable.Value
 		default:
 			return false

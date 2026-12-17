@@ -223,10 +223,7 @@ func GetLogByKey(c *gin.Context) {
 	}
 	logs, err := model.GetLogByTokenId(tokenId)
 	if err != nil {
-		c.JSON(200, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
+		common.ApiError(c, err)
 		return
 	}
 	c.JSON(200, gin.H{
@@ -242,7 +239,7 @@ func GetLogsStat(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	stat, err := model.SumUsedQuotaWithContext(c.Request.Context(), filter, 0)
+	stat, err := model.SumAllUsedQuotaWithContext(c.Request.Context(), filter)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -279,7 +276,7 @@ func GetLogsSelfStat(c *gin.Context) {
 			return
 		}
 	}
-	quotaNum, err := model.SumUsedQuotaWithContext(c.Request.Context(), filter, userID)
+	quotaNum, err := model.SumUserUsedQuotaWithContext(c.Request.Context(), filter, userID)
 	if err != nil {
 		common.ApiError(c, err)
 		return

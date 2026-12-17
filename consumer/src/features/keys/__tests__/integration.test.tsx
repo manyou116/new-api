@@ -242,7 +242,7 @@ it('offers every permitted text model and keeps the choice when switching target
   await waitFor(() => expect(picker).toBeEnabled())
   expect(screen.getByText('Use CC Switch 4.0.18 or later for all listed apps.')).toBeVisible()
   await user.click(screen.getByRole('combobox', { name: 'Application' }))
-  expect(screen.getAllByRole('option')).toHaveLength(9)
+  expect(await screen.findAllByRole('option')).toHaveLength(9)
   expect(screen.queryByRole('option', { name: 'Claude Desktop' })).not.toBeInTheDocument()
   expect(screen.queryByRole('option', { name: 'MiniMax Code' })).not.toBeInTheDocument()
   expect(screen.queryByRole('option', { name: 'Kimi Code' })).not.toBeInTheDocument()

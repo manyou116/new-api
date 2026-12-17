@@ -126,8 +126,16 @@ func TestSubscriptionCardThemePersistence(t *testing.T) {
 					cached, err := model.GetSubscriptionPlanById(created.Id)
 					require.NoError(t, err)
 					assert.Equal(t, "cobalt", *cached.CardTheme)
-					payload["card_theme"] = "sage"
-					require.True(t, callCardThemeHandler(t, AdminUpdateSubscriptionPlan, strconv.Itoa(created.Id), payload).Success)
+					scope := model.UserSubscription{PlanId: created.Id, UserId: 188, AllowedTokenGroups: "legacy", AllowWalletOverflow: false, Status: "active", EndTime: common.GetTimestamp() + 3600}
+					require.NoError(t, db.Create(&scope).Error)
+					themeOnly := map[string]any{"card_theme": "sage", "updated_at": created.UpdatedAt}
+					require.True(t, callCardThemeHandler(t, AdminUpdateSubscriptionPlan, strconv.Itoa(created.Id), themeOnly).Success)
+					require.False(t, callCardThemeHandler(t, AdminUpdateSubscriptionPlan, strconv.Itoa(created.Id), themeOnly).Success)
+					var after model.UserSubscription
+					require.NoError(t, db.First(&after, scope.Id).Error)
+					assert.Equal(t, "legacy", after.AllowedTokenGroups)
+					assert.False(t, after.AllowWalletOverflow)
+					require.NoError(t, db.Delete(&scope).Error)
 					cached, err = model.GetSubscriptionPlanById(created.Id)
 					require.NoError(t, err)
 					assert.Equal(t, "sage", *cached.CardTheme)

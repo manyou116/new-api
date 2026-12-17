@@ -49,6 +49,7 @@ jobs:
           go test ./...
           (cd relaykit && GOWORK=off go build ./...)
           (cd tokenkit && GOWORK=off go build ./...)
+          (cd pluginkit && GOWORK=off go build ./...)
 
   publish:
     needs: [verify, consumer]

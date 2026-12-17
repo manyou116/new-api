@@ -66,13 +66,13 @@ func SetRelayRouter(router *gin.Engine) {
 	playgroundRouter.Use(middleware.SystemPerformanceCheck())
 	playgroundRouter.Use(middleware.UserAuth())
 	{
-		playgroundRouter.POST("/chat/completions", middleware.Distribute(), middleware.ModelRequestRateLimit(), controller.Playground)
+		playgroundRouter.POST("/chat/completions", middleware.Distribute(), controller.Playground)
 		imageStudioRouter := playgroundRouter.Group("/image-studio")
 		{
 			imageStudioRouter.GET("/config", controller.GetImageStudioConfig)
-			imageStudioRouter.POST("/estimate", middleware.ImageStudioEstimateRateLimit(), middleware.Distribute(), controller.EstimateImageStudioCost)
-			imageStudioRouter.POST("/generations", controller.ImageStudioRequestBudget(), middleware.ImageStudioSubmitRateLimit(), middleware.Distribute(), controller.CreateImageStudioTask)
-			imageStudioRouter.POST("/edits", controller.ImageStudioRequestBudget(), middleware.ImageStudioSubmitRateLimit(), middleware.Distribute(), controller.CreateImageStudioTask)
+			imageStudioRouter.POST("/estimate", middleware.ImageStudioRoute, middleware.Distribute(), controller.EstimateImageStudioCost)
+			imageStudioRouter.POST("/generations", controller.ImageStudioRequestBudget(), middleware.ImageStudioRoute, middleware.Distribute(), controller.CreateImageStudioTask)
+			imageStudioRouter.POST("/edits", controller.ImageStudioRequestBudget(), middleware.ImageStudioRoute, middleware.Distribute(), controller.CreateImageStudioTask)
 		}
 	}
 	relayV1Router := router.Group("/v1")
@@ -177,7 +177,6 @@ func SetRelayRouter(router *gin.Engine) {
 		httpRouter.GET("/files", controller.RelayNotImplemented)
 		httpRouter.POST("/files", controller.RelayNotImplemented)
 		httpRouter.DELETE("/files/:id", controller.RelayNotImplemented)
-		httpRouter.GET("/files/:id", controller.RelayNotImplemented)
 		httpRouter.GET("/files/:id/content", controller.RelayNotImplemented)
 		httpRouter.POST("/fine-tunes", controller.RelayNotImplemented)
 		httpRouter.GET("/fine-tunes", controller.RelayNotImplemented)
@@ -206,6 +205,14 @@ func SetRelayRouter(router *gin.Engine) {
 		if strings.HasSuffix(c.Request.URL.Path, ":countTokens") {
 			controller.RelayNotFound(c)
 			c.Abort()
+		}
+	})
+	// Veo's :predictLongRunning goes to the plugin route that declares it (the
+	// google plugin's POST /v1beta/models/:model) before this group's auth,
+	// rate limit and channel selection; without one it stays with the relay.
+	relayGeminiRouter.Use(func(c *gin.Context) {
+		if strings.HasSuffix(c.Request.URL.Path, ":predictLongRunning") {
+			defaultPluginDispatcher.dispatch(c)
 		}
 	})
 	relayGeminiRouter.Use(middleware.RouteTag("relay"))

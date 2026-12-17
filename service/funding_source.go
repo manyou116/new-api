@@ -102,6 +102,7 @@ type SubscriptionFunding struct {
 	amount         int64 // 预扣的订阅额度（subConsume）
 	subscriptionId int
 	preConsumed    int64
+	settledDelta   int64
 	// 以下字段在 PreConsume 成功后填充，供 RelayInfo 同步使用
 	AmountTotal     int64
 	AmountUsedAfter int64
@@ -130,10 +131,12 @@ func (s *SubscriptionFunding) PreConsume(_ int) error {
 }
 
 func (s *SubscriptionFunding) Settle(delta int) error {
-	if delta == 0 {
-		return nil
+	applied, err := model.SetSubscriptionCharge(s.requestId, s.userId, s.subscriptionId, s.usingGroup, s.amount+int64(delta), false)
+	if err != nil {
+		return err
 	}
-	return model.PostConsumeUserSubscriptionDelta(s.subscriptionId, int64(delta))
+	s.settledDelta = applied
+	return nil
 }
 
 func (s *SubscriptionFunding) Refund() error {

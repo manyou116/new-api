@@ -30,6 +30,7 @@ const PRESERVED_LOCAL_STORAGE_KEYS = new Set([
   'factory:frontend',
   'factory:language',
   'new-api-consumer:theme',
+  'new-api-consumer:language',
 ])
 const PRESERVED_CONSUMER_STORAGE_PREFIXES = [
   'factory:choice:',

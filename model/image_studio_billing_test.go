@@ -48,15 +48,15 @@ func TestRequeueImageStudioTaskReturnsToQueued(t *testing.T) {
 		UpdatedAt:  now,
 		SubmitTime: now,
 		StartTime:  now,
-		TaskID:     "task_requeue_orphan",
-		Platform:   constant.TaskPlatformImageStudio,
-		UserId:     1,
-		Status:     TaskStatusInProgress,
-		Progress:   "10%",
+		TaskID:     "task_requeue_orphan", StudioAttempt: "lease", StudioPhase: StudioPending,
+		Platform: constant.TaskPlatformImageStudio,
+		UserId:   1,
+		Status:   TaskStatusInProgress,
+		Progress: "10%",
 	}
 	require.NoError(t, DB.Create(task).Error)
 
-	won, err := RequeueImageStudioTask(task.TaskID)
+	won, err := RequeueClaimedStudioTask(task)
 	require.NoError(t, err)
 	assert.True(t, won)
 
@@ -177,7 +177,7 @@ func TestImageStudioPluginReservationRejectsDebtAndRefundedTask(t *testing.T) {
 	assert.Equal(t, 150, getUserQuotaFromDB(t, user.Id))
 }
 
-func TestImageStudioPluginReservationSharesPendingCacheBalance(t *testing.T) {
+func TestImageStudioPluginReservationSharesCommittedBalance(t *testing.T) {
 	truncateTables(t)
 	resetBatchUpdateTestState(t)
 	useUserCacheMiniRedis(t)
@@ -191,7 +191,7 @@ func TestImageStudioPluginReservationSharesPendingCacheBalance(t *testing.T) {
 	checkpoint := []byte(`{"plugin":{"settled":false}}`)
 	require.ErrorIs(t, SettleImageStudioPluginTask(task, 41, checkpoint, false), ErrInsufficientUserQuota)
 	require.NoError(t, SettleImageStudioPluginTask(task, 40, checkpoint, false))
-	assert.Equal(t, 60, getUserQuotaFromDB(t, user.Id))
+	assert.Zero(t, getUserQuotaFromDB(t, user.Id))
 	cached, err := GetUserCache(user.Id)
 	require.NoError(t, err)
 	assert.Zero(t, cached.Quota)

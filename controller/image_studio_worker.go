@@ -37,7 +37,8 @@ func StartImageStudioWorker() {
 			logger.LogError(context.Background(), "image studio storage not ready: "+err.Error())
 		}
 		workers := imageStudioBatchConcurrency()
-		for i := 0; i < workers; i++ {
+		imageStudioInFlight.Add(workers)
+		for range workers {
 			gopool.Go(imageStudioWorkerLoop)
 		}
 		gopool.Go(func() {
@@ -89,6 +90,7 @@ func WakeImageStudioWorkers() {
 }
 
 func imageStudioWorkerLoop() {
+	defer imageStudioInFlight.Done()
 	for {
 		if imageStudioShutdown.Load() {
 			return
@@ -106,16 +108,12 @@ func imageStudioWorkerLoop() {
 		if task != nil {
 			// Race: shutdown started after claim — put the job back for restart.
 			if imageStudioShutdown.Load() {
-				if _, requeueErr := model.RequeueImageStudioTask(task.TaskID); requeueErr != nil {
+				if _, requeueErr := model.RequeueClaimedStudioTask(task); requeueErr != nil {
 					logger.LogError(context.Background(), "image studio requeue on shutdown failed: "+requeueErr.Error())
 				}
 				return
 			}
-			imageStudioInFlight.Add(1)
-			func() {
-				defer imageStudioInFlight.Done()
-				runImageStudioClaimedTask(task)
-			}()
+			runImageStudioClaimedTask(task)
 			continue
 		}
 		select {

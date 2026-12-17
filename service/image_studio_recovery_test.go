@@ -190,6 +190,8 @@ func TestImageStudioRecoveryUsesConfiguredRuntimeTimeout(t *testing.T) {
 	seedUser(t, userID, 1000)
 	task := makeTask(userID, 0, 0, 0, BillingSourceWallet, 0)
 	task.TaskID = "task_image_studio_configured_timeout"
+	task.StudioAttempt = "lease"
+	task.StudioPhase = model.StudioRejected
 	task.Platform = constant.TaskPlatformImageStudio
 	task.Status = model.TaskStatusInProgress
 	task.Progress = "10%"
@@ -197,7 +199,14 @@ func TestImageStudioRecoveryUsesConfiguredRuntimeTimeout(t *testing.T) {
 	task.StartTime = time.Now().Add(-6 * time.Minute).Unix()
 	require.NoError(t, model.DB.Create(task).Error)
 
+	unknown := *task
+	unknown.ID = 0
+	unknown.TaskID = "task_unknown_outcome"
+	unknown.StudioPhase = model.StudioSending
+	require.NoError(t, model.DB.Create(&unknown).Error)
 	RunImageStudioRecoveryOnce(context.Background())
+	require.NoError(t, model.DB.First(&unknown, unknown.ID).Error)
+	assert.EqualValues(t, model.TaskStatusInProgress, unknown.Status)
 
 	var recovered model.Task
 	require.NoError(t, model.DB.Where("task_id = ?", task.TaskID).First(&recovered).Error)

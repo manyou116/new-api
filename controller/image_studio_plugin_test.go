@@ -2,7 +2,6 @@ package controller
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
 	"fmt"
 	"image"
@@ -24,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestImageStudioPluginOwnsOneTaskAndRefundsOnlyOnce(t *testing.T) {
+func TestImageStudioPluginResumesWithoutDuplicateSubmissionOrCharge(t *testing.T) {
 	for _, mode := range []string{"success", "url", "resume", "interrupted", "price-increase", "fallback", "settled", "logged", "zero-hold"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("IMAGE_STUDIO_STORAGE_PATH", t.TempDir())
@@ -108,6 +107,14 @@ export function parseTaskResult(){return {status:"SUCCESS"};}`
 					require.NoError(t, db.Model(&user).Updates(map[string]any{"used_quota": hold, "request_count": 1}).Error)
 				}
 			}
+			task.StudioAttempt = "attempt"
+			task.StudioPhase = model.StudioPending
+			if payload.Plugin != nil {
+				task.StudioPhase = model.StudioPolling
+			}
+			if mode == "interrupted" {
+				task.StudioPhase = model.StudioSending
+			}
 			task.SetData(payload)
 			require.NoError(t, db.Create(task).Error)
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -119,35 +126,40 @@ export function parseTaskResult(){return {status:"SUCCESS"};}`
 			require.NoError(t, err)
 			cached.WriteContext(c)
 			require.NoError(t, middleware.SetupContextForToken(c, &model.Token{UserId: user.Id, Group: "default", Name: "studio"}))
+			common.SetContextKey(c, constant.ContextKeyUsingGroup, task.Group)
 			t.Cleanup(func() { common.CleanupBodyStorage(c) })
 			require.Nil(t, middleware.SetupContextForSelectedChannel(c, &ch, "studio-test-image"))
 			writer, err := newImageStudioResponseWriter(c.Writer, task)
 			require.NoError(t, err)
 			defer writer.Close()
 			c.Writer = writer
-			service.SetDurableAsyncBilling(c)
-			service.SetImageStudioPreheldBilling(c, service.ImageStudioPrehold{Quota: reserved, Source: service.BillingSourceWallet, RequestId: task.PrivateData.RequestId})
-			service.SetBillingSettlementObserver(c, func(info *relaycommon.RelayInfo, quota int) { persistImageStudioBillingSnapshot(task, info, quota) })
+			billing := service.BindStudioTask(c, task)
 			handled, err := executeImageStudioPlugin(c, writer, task)
 			assert.Equal(t, mode != "fallback", handled)
 			if mode == "url" || mode == "interrupted" {
 				require.Error(t, err)
 				failAndRefundImageStudioTask(task, err.Error())
-				_, refundErr := service.RefundImageStudioTaskQuotaOnce(context.Background(), task, "retry")
-				require.NoError(t, refundErr)
+				var waiting model.Task
+				require.NoError(t, db.First(&waiting, task.ID).Error)
+				assert.EqualValues(t, model.TaskStatusInProgress, waiting.Status)
 			} else {
 				require.NoError(t, err)
+				if handled {
+					task.StudioTarget = billing.Target
+					require.NoError(t, model.AdvanceStudioTask(task, model.StudioResult))
+					require.True(t, service.PublishStudioResult(task))
+					if billing.AfterPublish != nil {
+						billing.AfterPublish()
+					}
+					assert.False(t, service.PublishStudioResult(task))
+				}
 			}
 			var tasks int64
 			require.NoError(t, db.Model(&model.Task{}).Count(&tasks).Error)
 			assert.EqualValues(t, 1, tasks)
 			var stored model.User
 			require.NoError(t, db.First(&stored, user.Id).Error)
-			if mode == "url" || mode == "interrupted" {
-				assert.Equal(t, 100000, stored.Quota)
-			} else {
-				assert.Equal(t, 100000-hold, stored.Quota)
-			}
+			assert.Equal(t, 100000-hold, stored.Quota)
 			if mode == "settled" || mode == "logged" {
 				assert.Equal(t, hold, stored.UsedQuota)
 				assert.Equal(t, 1, stored.RequestCount)

@@ -20,16 +20,16 @@ const imageStudioRecoveryInterval = time.Minute
 var imageStudioRecoveryOnce sync.Once
 
 // StartImageStudioRecoveryTask reclaims this node's orphaned IN_PROGRESS jobs
-// once at process start, then periodically fails timed-out work and refunds.
+// once at process start, then resumes known work and refunds confirmed failures.
 // QUEUED jobs are not failed here: durable workers claim them after restart.
 func StartImageStudioRecoveryTask() {
 	imageStudioRecoveryOnce.Do(func() {
+		// Startup only: requeue/fail jobs left IN_PROGRESS by a previous
+		// process. Must not run on the periodic tick or live workers would
+		// be interrupted every minute.
+		ReclaimOrphanedImageStudioTasks(context.Background())
+		RunImageStudioRecoveryOnce(context.Background())
 		gopool.Go(func() {
-			// Startup only: requeue/fail jobs left IN_PROGRESS by a previous
-			// process. Must not run on the periodic tick or live workers would
-			// be interrupted every minute.
-			ReclaimOrphanedImageStudioTasks(context.Background())
-			RunImageStudioRecoveryOnce(context.Background())
 			ticker := time.NewTicker(imageStudioRecoveryInterval)
 			defer ticker.Stop()
 			for range ticker.C {
@@ -52,6 +52,18 @@ func RunImageStudioRecoveryOnce(ctx context.Context) {
 		if task.Status != model.TaskStatusInProgress {
 			continue
 		}
+		if task.StudioPhase == model.StudioResult {
+			if PublishStudioResult(task) {
+				ReleaseImageStudioJobBodyForTask(task)
+			}
+			continue
+		}
+		if task.StudioPhase == model.StudioPolling || task.StudioPhase == model.StudioPending {
+			if _, err := model.RequeueClaimedStudioTask(task); err != nil {
+				logger.LogWarn(ctx, err.Error())
+			}
+			continue
+		}
 		fromStatus := task.Status
 		task.Status = model.TaskStatusFailure
 		task.Progress = "100%"
@@ -67,11 +79,11 @@ func RunImageStudioRecoveryOnce(ctx context.Context) {
 			continue
 		}
 		ReleaseImageStudioJobBodyForTask(task)
-		backfillAndRefundImageStudioTask(ctx, task)
+		refundFailedStudioTask(ctx, task)
 	}
 
 	for _, task := range model.GetUnrefundedFailedImageStudioTasks(100) {
-		backfillAndRefundImageStudioTask(ctx, task)
+		refundFailedStudioTask(ctx, task)
 	}
 }
 
@@ -92,59 +104,20 @@ func RecoverStaleSubmittingImageStudioBatches(ctx context.Context, cutoff int64)
 		if batch == nil {
 			continue
 		}
-		tasks, err := model.ListImageStudioBatchTasksAll(batch.UserID, batch.BatchID)
+		reason := "AI 画室批次提交中断，未完整落库，已取消"
+		activated, failed, err := model.RecoverSubmittingStudioBatch(batch.ID, reason)
 		if err != nil {
-			logger.LogWarn(ctx, fmt.Sprintf("image studio inspect submitting batch %s failed: %s", batch.BatchID, err.Error()))
+			logger.LogWarn(ctx, fmt.Sprintf("image studio recover batch %s failed: %s", batch.BatchID, err.Error()))
 			continue
 		}
-		fullyQueued := len(tasks) == batch.TotalCount
-		if fullyQueued {
-			for _, task := range tasks {
-				if task == nil || task.Status != model.TaskStatusQueued {
-					fullyQueued = false
-					break
-				}
-			}
-		}
-		if fullyQueued {
-			if err := model.ActivateImageStudioBatch(batch.ID); err != nil {
-				logger.LogWarn(ctx, fmt.Sprintf("image studio activate recovered batch %s failed: %s", batch.BatchID, err.Error()))
-				continue
-			}
-			logger.LogInfo(ctx, fmt.Sprintf("image studio activated fully submitted batch %s after interrupted submit", batch.BatchID))
+		if activated {
 			continue
 		}
-
-		reason := "AI 画室批次提交中断，未完整落库，已取消并退回预占额度"
-		now := time.Now().Unix()
-		allTerminal := true
-		for _, task := range tasks {
-			if task == nil || task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure {
-				continue
-			}
-			fromStatus := task.Status
-			task.Status = model.TaskStatusFailure
-			task.Progress = "100%"
-			task.FailReason = reason
-			task.FinishTime = now
-			task.UpdatedAt = now
-			won, updateErr := task.UpdateWithStatus(fromStatus)
-			if updateErr != nil {
-				allTerminal = false
-				logger.LogWarn(ctx, fmt.Sprintf("image studio fail partial submitting task %s failed: %s", task.TaskID, updateErr.Error()))
-				continue
-			}
-			if !won {
-				allTerminal = false
-				continue
-			}
-			backfillAndRefundImageStudioTask(ctx, task)
+		for _, task := range failed {
+			refundFailedStudioTask(ctx, task)
 		}
-		if !allTerminal {
-			continue
-		}
-		if err := model.FailSubmittingImageStudioBatch(batch.ID); err != nil {
-			logger.LogWarn(ctx, fmt.Sprintf("image studio fail stale submitting batch %s failed: %s", batch.BatchID, err.Error()))
+		inUse, err := model.ImageStudioBatchBodyKeyInUse(batch.BodyKey)
+		if err != nil || inUse {
 			continue
 		}
 		RemoveImageStudioJobBody(batch.BodyKey)
@@ -153,8 +126,8 @@ func RecoverStaleSubmittingImageStudioBatches(ctx context.Context, cutoff int64)
 }
 
 // ReclaimOrphanedImageStudioTasks recovers IN_PROGRESS jobs left behind when
-// this node restarted (air reload, crash, SIGINT). Jobs with a staged body are
-// re-queued; otherwise they fail and refund. Tasks owned by another node are
+// this node restarted (air reload, crash, SIGINT). Only unsent or pollable work may be
+// requeued. Unknown submissions retain their evidence for reconciliation. Tasks owned by another node are
 // left for that node or the global timeout sweeper.
 func ReclaimOrphanedImageStudioTasks(ctx context.Context) {
 	if ctx == nil {
@@ -174,10 +147,19 @@ func ReclaimOrphanedImageStudioTasks(ctx context.Context) {
 		if owner != "" && node != "" && owner != node {
 			continue
 		}
+		if task.StudioPhase == model.StudioResult {
+			if PublishStudioResult(task) {
+				ReleaseImageStudioJobBodyForTask(task)
+			}
+			continue
+		}
+		if task.StudioPhase != model.StudioPending && task.StudioPhase != model.StudioPolling {
+			continue
+		}
 		bodyKey := strings.TrimSpace(task.PrivateData.StudioBodyKey)
 		if bodyKey != "" {
 			if _, _, loadErr := LoadImageStudioJobBody(bodyKey); loadErr == nil {
-				won, requeueErr := model.RequeueImageStudioTask(task.TaskID)
+				won, requeueErr := model.RequeueClaimedStudioTask(task)
 				if requeueErr != nil {
 					logger.LogWarn(ctx, fmt.Sprintf("image studio requeue %s failed: %s", task.TaskID, requeueErr.Error()))
 					continue
@@ -187,6 +169,9 @@ func ReclaimOrphanedImageStudioTasks(ctx context.Context) {
 				}
 				continue
 			}
+		}
+		if task.StudioPhase == model.StudioPolling {
+			continue
 		}
 		// No executable body: fail fast and refund hold.
 		fromStatus := task.Status
@@ -205,7 +190,7 @@ func ReclaimOrphanedImageStudioTasks(ctx context.Context) {
 			continue
 		}
 		ReleaseImageStudioJobBodyForTask(task)
-		backfillAndRefundImageStudioTask(ctx, task)
+		refundFailedStudioTask(ctx, task)
 		logger.LogInfo(ctx, fmt.Sprintf("image studio failed unrecoverable orphan task %s after process restart", task.TaskID))
 	}
 }
@@ -221,17 +206,30 @@ func ImageStudioTaskTimeoutMinutes() int {
 	return timeoutMinutes
 }
 
-func backfillAndRefundImageStudioTask(ctx context.Context, task *model.Task) {
+func refundFailedStudioTask(ctx context.Context, task *model.Task) {
 	if task == nil {
 		return
 	}
-	if task.Quota <= 0 && task.PrivateData.RequestId != "" {
-		if BackfillTaskBillingFromConsumeLog(ctx, task, task.PrivateData.RequestId) {
-			task.UpdatedAt = time.Now().Unix()
-			if _, err := task.UpdateBillingSnapshot(model.TaskStatusFailure); err != nil {
-				logger.LogWarn(ctx, fmt.Sprintf("persist image studio recovery billing task %s failed: %s", task.TaskID, err.Error()))
-			}
-		}
-	}
 	_, _ = RefundImageStudioTaskQuotaOnce(ctx, task, task.FailReason)
+}
+
+// Publication is repeatable from the result checkpoint and never resubmits.
+func PublishStudioResult(task *model.Task) bool {
+	task.Status = model.TaskStatusSuccess
+	task.Progress = "100%"
+	task.FinishTime = common.GetTimestamp()
+	task.UpdatedAt = task.FinishTime
+	task.FailReason = ""
+	won, err := model.FinalizeImageStudioTask(task)
+	if err == nil && won {
+		return true
+	}
+	stored, exists, lookupErr := model.GetByOnlyTaskId(task.TaskID)
+	if lookupErr == nil && exists && stored.ID == task.ID && stored.Status == model.TaskStatusSuccess {
+		*task = *stored
+		return err != nil
+	}
+	task.Status = model.TaskStatusInProgress
+	logger.LogWarn(context.Background(), fmt.Sprintf("studio task %s publication pending: %v", task.TaskID, err))
+	return false
 }

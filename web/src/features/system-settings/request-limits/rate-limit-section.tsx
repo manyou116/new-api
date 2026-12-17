@@ -17,15 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { TFunction } from 'i18next'
-import { useEffect, useMemo, useRef } from 'react'
+import { Code2, Palette } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 import * as z from 'zod'
 
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { JsonCodeEditor } from '@/components/json-code-editor'
+import { Button } from '@/components/ui/button'
 import {
   Form,
   FormControl,
@@ -37,12 +36,7 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { getAllModels } from '@/features/channels/api'
-import { getGroups } from '@/features/users/api'
-import { handleServerError } from '@/lib/handle-server-error'
-import { requireServerSuccess } from '@/lib/server-error-message'
 
-import { updateSystemOption } from '../api'
 import {
   SettingsForm,
   SettingsSwitchContent,
@@ -50,262 +44,279 @@ import {
 } from '../components/settings-form-layout'
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
-import {
-  rateLimitOptionsFromRules,
-  rateLimitRulesFromOptions,
-  type RateLimitOptions,
-} from './lib/rate-limit-rules'
+import { useUpdateOption } from '../hooks/use-update-option'
 import { RateLimitVisualEditor } from './rate-limit-visual-editor'
 
-const createRateLimitSchema = (t: TFunction) =>
-  z.object({
-    enabled: z.boolean(),
-    period: z
-      .number({ error: t('Amount must be a whole number') })
-      .int(t('Amount must be a whole number'))
-      .min(
-        1,
-        t('Count must be between {{min}} and {{max}}', { min: 1, max: 1440 })
-      )
-      .max(
-        1440,
-        t('Count must be between {{min}} and {{max}}', { min: 1, max: 1440 })
-      ),
-    rules: z.array(
-      z.object({
-        group: z.string().nullable(),
-        model: z.string().nullable(),
-        maxRequests: z
-          .number()
-          .int(t('Amount must be a whole number'))
-          .min(0, t('Must be ≥ 0')),
-        maxSuccess: z
-          .number()
-          .int(t('Amount must be a whole number'))
-          .min(0, t('Must be ≥ 0')),
-      })
-    ),
-  })
-type RateLimitFormValues = z.infer<ReturnType<typeof createRateLimitSchema>>
-type RateLimitSectionProps = {
-  defaultValues: RateLimitOptions & {
-    ModelRequestRateLimitEnabled: boolean
-    ModelRequestRateLimitDurationMinutes: number
+const isValidJSON = (value: string | undefined) => {
+  if (!value || value.trim() === '') return true
+  try {
+    const parsed = JSON.parse(value)
+    if (typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return false
+    }
+    for (const [, val] of Object.entries(parsed)) {
+      if (!Array.isArray(val) || val.length !== 2) return false
+      if (typeof val[0] !== 'number' || typeof val[1] !== 'number') return false
+      if (val[0] < 0 || val[1] < 1) return false
+      if (val[0] > 2147483647 || val[1] > 2147483647) return false
+    }
+    return true
+  } catch {
+    return false
   }
 }
 
-export function RateLimitSection(props: RateLimitSectionProps) {
-  const { t } = useTranslation()
-  const queryClient = useQueryClient()
-  const { data: availableGroups } = useQuery({
-    queryKey: ['groups'],
-    queryFn: async () => requireServerSuccess(await getGroups()),
-    staleTime: 5 * 60 * 1000,
-    meta: { errorToast: false },
+const createRateLimitSchema = (t: (key: string) => string) =>
+  z.object({
+    ModelRequestRateLimitEnabled: z.boolean(),
+    ModelRequestRateLimitDurationMinutes: z.number().min(0),
+    ModelRequestRateLimitCount: z.number().min(0).max(100000000),
+    ModelRequestRateLimitSuccessCount: z.number().min(1).max(100000000),
+    ModelRequestRateLimitGroup: z
+      .string()
+      .optional()
+      .refine(isValidJSON, {
+        message: t('Invalid JSON format or values out of allowed range'),
+      }),
   })
-  const { data: availableModels } = useQuery({
-    queryKey: ['channel_models'],
-    queryFn: async () => requireServerSuccess(await getAllModels()),
-    staleTime: 5 * 60 * 1000,
-    meta: { errorToast: false },
-  })
-  const initial = useMemo(() => {
-    try {
-      return {
-        rules: rateLimitRulesFromOptions(props.defaultValues),
-        invalid: false,
-      }
-    } catch {
-      return { rules: [], invalid: true }
-    }
-  }, [props.defaultValues])
-  const form = useForm<RateLimitFormValues>({
-    resolver: zodResolver(createRateLimitSchema(t)),
-    defaultValues: {
-      enabled: props.defaultValues.ModelRequestRateLimitEnabled,
-      period: props.defaultValues.ModelRequestRateLimitDurationMinutes,
-      rules: initial.rules,
-    },
-  })
-  const update = useMutation({
-    mutationFn: async (values: RateLimitFormValues) => {
-      const serialized = rateLimitOptionsFromRules(
-        values.rules,
-        props.defaultValues
-      )
-      const settings = {
-        ModelRequestRateLimitGroupModel:
-          serialized.ModelRequestRateLimitGroupModel,
-        ModelRequestRateLimitModel: serialized.ModelRequestRateLimitModel,
-        ModelRequestRateLimitGroup: serialized.ModelRequestRateLimitGroup,
-        ModelRequestRateLimitCount: serialized.ModelRequestRateLimitCount,
-        ModelRequestRateLimitSuccessCount:
-          serialized.ModelRequestRateLimitSuccessCount,
-        ModelRequestRateLimitDurationMinutes: values.period,
-        ModelRequestRateLimitEnabled: values.enabled,
-      }
-      const updates = Object.entries(settings).filter(
-        ([key, value]) =>
-          value !==
-          props.defaultValues[
-            key as keyof RateLimitSectionProps['defaultValues']
-          ]
-      )
-      // Disable before changing rules; enable only after every rule is saved.
-      if (!values.enabled) {
-        updates.sort(
-          ([left], [right]) =>
-            Number(right === 'ModelRequestRateLimitEnabled') -
-            Number(left === 'ModelRequestRateLimitEnabled')
-        )
-      }
-      for (const [key, value] of updates) {
-        requireServerSuccess(await updateSystemOption({ key, value }))
-      }
-    },
-    onSuccess: (_, values) => {
-      form.reset(values)
-      toast.success(t('Setting updated successfully'))
-      void queryClient.invalidateQueries({ queryKey: ['system-options'] })
-    },
-    onError: (error) => {
-      handleServerError(error, t('Failed to update setting'))
-      void queryClient.invalidateQueries({ queryKey: ['system-options'] })
-    },
-  })
-  const fingerprint = JSON.stringify(props.defaultValues)
-  const seen = useRef(fingerprint)
-  const dirty = form.formState.isDirty
-  useEffect(() => {
-    if (seen.current === fingerprint) return
-    seen.current = fingerprint
-    if (dirty || update.isPending) return
-    form.reset({
-      enabled: props.defaultValues.ModelRequestRateLimitEnabled,
-      period: props.defaultValues.ModelRequestRateLimitDurationMinutes,
-      rules: initial.rules,
-    })
-  }, [
-    fingerprint,
-    dirty,
-    update.isPending,
-    form,
-    props.defaultValues,
-    initial.rules,
-  ])
 
-  const onSubmit = (values: RateLimitFormValues) => {
-    if (!initial.invalid) update.mutate(values)
+type RateLimitFormValues = z.infer<ReturnType<typeof createRateLimitSchema>>
+
+type RateLimitSectionProps = {
+  defaultValues: RateLimitFormValues
+}
+
+export function RateLimitSection({ defaultValues }: RateLimitSectionProps) {
+  const { t } = useTranslation()
+  const updateOption = useUpdateOption()
+  const [useVisualEditor, setUseVisualEditor] = useState(true)
+
+  const rateLimitSchema = createRateLimitSchema(t)
+
+  const form = useForm<RateLimitFormValues>({
+    resolver: zodResolver(rateLimitSchema),
+    mode: 'onChange', // Enable real-time validation
+    defaultValues,
+  })
+
+  useEffect(() => {
+    form.reset(defaultValues)
+  }, [defaultValues, form])
+
+  const onSubmit = async (values: RateLimitFormValues) => {
+    const updates = Object.entries(values).filter(
+      ([key, value]) =>
+        value !== defaultValues[key as keyof RateLimitFormValues]
+    )
+
+    for (const [key, value] of updates) {
+      await updateOption.mutateAsync({ key, value: value ?? '' })
+    }
   }
+
   return (
     <SettingsSection title={t('Rate Limiting')}>
       <Form {...form}>
         <SettingsForm onSubmit={form.handleSubmit(onSubmit)}>
           <SettingsPageFormActions
             onSave={form.handleSubmit(onSubmit)}
-            isSaving={update.isPending}
-            isSaveDisabled={initial.invalid}
+            isSaving={updateOption.isPending}
             saveLabel='Save rate limits'
           />
-          {initial.invalid && (
-            <Alert variant='destructive'>
-              <AlertDescription>
-                {t(
-                  'The saved rate limit configuration is invalid. It has been preserved; correct it before editing rules.'
-                )}
-              </AlertDescription>
-            </Alert>
-          )}
-          {update.isError && (
-            <Alert variant='destructive'>
-              <AlertDescription>
-                {t(
-                  'Some settings may have been saved. Your changes are kept; save again to finish.'
-                )}
-              </AlertDescription>
-            </Alert>
-          )}
-          <fieldset
-            disabled={initial.invalid || update.isPending}
-            className='space-y-6'
-          >
-            <div className='grid gap-6 md:grid-cols-2'>
-              <FormField
-                control={form.control}
-                name='enabled'
-                render={({ field }) => (
-                  <SettingsSwitchItem>
-                    <SettingsSwitchContent>
-                      <FormLabel>{t('Enable rate limiting')}</FormLabel>
-                      <FormDescription>
-                        {t('Limits apply separately to each user.')}
-                      </FormDescription>
-                    </SettingsSwitchContent>
-                    <FormControl>
-                      <Switch
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                        disabled={initial.invalid || update.isPending}
-                      />
-                    </FormControl>
-                  </SettingsSwitchItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name='period'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('Limit period')}</FormLabel>
+          <FormField
+            control={form.control}
+            name='ModelRequestRateLimitEnabled'
+            render={({ field }) => (
+              <SettingsSwitchItem>
+                <SettingsSwitchContent>
+                  <FormLabel>{t('Enable rate limiting')}</FormLabel>
+                  <FormDescription>
+                    {t(
+                      'This controls model request rate limiting. Web/API route throttling is configured by environment variables and may still return 429.'
+                    )}
+                  </FormDescription>
+                </SettingsSwitchContent>
+                <FormControl>
+                  <Switch
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                </FormControl>
+              </SettingsSwitchItem>
+            )}
+          />
+
+          <div className='grid gap-4 md:grid-cols-3'>
+            <FormField
+              control={form.control}
+              name='ModelRequestRateLimitDurationMinutes'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Limit period')}</FormLabel>
+                  <FormControl>
                     <div className='flex items-center gap-2'>
-                      <FormControl>
-                        <Input
-                          type='number'
-                          min={1}
-                          max={1440}
-                          step={1}
-                          {...field}
-                          onChange={(event) =>
-                            field.onChange(Number(event.target.value))
-                          }
-                        />
-                      </FormControl>
+                      <Input
+                        type='number'
+                        min={0}
+                        step={1}
+                        {...field}
+                        onChange={(e) =>
+                          field.onChange(parseInt(e.target.value) || 0)
+                        }
+                      />
                       <span className='text-muted-foreground text-sm'>
                         {t('minutes')}
                       </span>
                     </div>
-                    <FormDescription>
-                      {t('All rules use this period.')}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-            <FormField
-              control={form.control}
-              name='rules'
-              render={({ field }) => (
-                <FormItem>
-                  <p className='text-sm font-medium'>{t('Rate limit rules')}</p>
+                  </FormControl>
                   <FormDescription>
-                    {t(
-                      'Choose groups and models in one rule. More specific rules override broader rules.'
-                    )}
+                    {t('Time window for rate limiting')}
                   </FormDescription>
-                  <RateLimitVisualEditor
-                    rules={field.value}
-                    onChange={field.onChange}
-                    groupNames={availableGroups?.data ?? []}
-                    modelNames={
-                      availableModels?.data?.map((model) => model.id) ?? []
-                    }
-                  />
                   <FormMessage />
                 </FormItem>
               )}
             />
-          </fieldset>
+
+            <FormField
+              control={form.control}
+              name='ModelRequestRateLimitCount'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Max requests per period')}</FormLabel>
+                  <FormControl>
+                    <div className='flex items-center gap-2'>
+                      <Input
+                        type='number'
+                        min={0}
+                        max={100000000}
+                        step={1}
+                        {...field}
+                        onChange={(e) =>
+                          field.onChange(parseInt(e.target.value) || 0)
+                        }
+                      />
+                      <span className='text-muted-foreground text-sm'>
+                        {t('times')}
+                      </span>
+                    </div>
+                  </FormControl>
+                  <FormDescription>
+                    {t('Including failed requests, 0 = unlimited')}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name='ModelRequestRateLimitSuccessCount'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Max successful requests')}</FormLabel>
+                  <FormControl>
+                    <div className='flex items-center gap-2'>
+                      <Input
+                        type='number'
+                        min={1}
+                        max={100000000}
+                        step={1}
+                        {...field}
+                        onChange={(e) =>
+                          field.onChange(parseInt(e.target.value) || 1)
+                        }
+                      />
+                      <span className='text-muted-foreground text-sm'>
+                        {t('times')}
+                      </span>
+                    </div>
+                  </FormControl>
+                  <FormDescription>
+                    {t('Only successful requests')}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
+
+          <FormField
+            control={form.control}
+            name='ModelRequestRateLimitGroup'
+            render={({ field }) => (
+              <FormItem>
+                <div className='flex items-center justify-between'>
+                  <FormLabel>{t('Group-based rate limits')}</FormLabel>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() => setUseVisualEditor(!useVisualEditor)}
+                  >
+                    {useVisualEditor ? (
+                      <>
+                        <Code2 className='mr-2 h-4 w-4' />
+                        {t('JSON Mode')}
+                      </>
+                    ) : (
+                      <>
+                        <Palette className='mr-2 h-4 w-4' />
+                        {t('Visual Mode')}
+                      </>
+                    )}
+                  </Button>
+                </div>
+                <FormControl>
+                  {useVisualEditor ? (
+                    <RateLimitVisualEditor
+                      value={field.value || ''}
+                      onChange={field.onChange}
+                    />
+                  ) : (
+                    <JsonCodeEditor
+                      value={field.value || ''}
+                      onChange={field.onChange}
+                      name={field.name}
+                      onBlur={field.onBlur}
+                      textareaRef={field.ref}
+                      placeholder={`{\n  "default": [200, 100],\n  "vip": [0, 1000]\n}`}
+                      aria-invalid={Boolean(
+                        form.formState.errors.ModelRequestRateLimitGroup
+                      )}
+                    />
+                  )}
+                </FormControl>
+                {!useVisualEditor && (
+                  <FormDescription>
+                    <div className='space-y-1 text-xs'>
+                      <p className='font-semibold'>{t('Format:')}</p>
+                      <ul className='list-inside list-disc space-y-0.5 pl-2'>
+                        <li>
+                          {t('JSON object:')}{' '}
+                          {`{"groupName": [maxRequests, maxSuccess]}`}
+                        </li>
+                        <li>
+                          {t('Example:')}{' '}
+                          {`{"default": [200, 100], "vip": [0, 1000]}`}
+                        </li>
+                        <li>
+                          {t(
+                            'maxRequests ≥ 0, maxSuccess ≥ 1, both ≤ 2,147,483,647'
+                          )}
+                        </li>
+                        <li>
+                          {t(
+                            'Group config overrides global limits, shares the same period'
+                          )}
+                        </li>
+                      </ul>
+                    </div>
+                  </FormDescription>
+                )}
+                <FormMessage />
+              </FormItem>
+            )}
+          />
         </SettingsForm>
       </Form>
     </SettingsSection>

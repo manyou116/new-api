@@ -232,6 +232,12 @@ it('uses full input length when p includes cache and preserves image-cache reads
   expect(usageCache('{"input_tokens_total":1000,"cache_tokens":0}')?.share).toBe(0)
 })
 
+it('counts a 12h cache write once, including when only its billing slice exists', () => {
+  expect(usageCache('{"cache_creation_tokens":300,"cache_creation_tokens_12h":250,"cache_creation_tokens_5m":50}')?.write).toBe(300)
+  expect(usageCache('{"billing_tokens":{"cc12h":250}}')?.write).toBe(250)
+  expect(usageCache('{"billing_tokens":{"cc":50,"cc1h":100,"cc12h":250}}')?.write).toBe(400)
+})
+
 it('shows legacy OpenAI cache counts and share using the recorded prompt total', () => {
   expect(usageCache('{"cache_tokens":800}', 1000)).toEqual({
     read: 800,

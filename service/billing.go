@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -13,23 +14,12 @@ import (
 )
 
 const (
-	BillingSourceWallet           = "wallet"
-	BillingSourceSubscription     = "subscription"
-	billingSettlementObserverKey  = "billing_settlement_observer"
+	BillingSourceWallet       = "wallet"
+	BillingSourceSubscription = "subscription"
+
 	forceImmediateQuotaBillingKey = "force_immediate_quota_billing"
 	durableAsyncBillingKey        = "durable_async_billing"
 )
-
-// BillingSettlementObserver receives the authoritative billing result before
-// optional consume-log recording. Async browser features use it to persist
-// recovery state in the primary database without depending on audit logs.
-type BillingSettlementObserver func(info *relaycommon.RelayInfo, actualQuota int)
-
-func SetBillingSettlementObserver(c *gin.Context, observer BillingSettlementObserver) {
-	if c != nil && observer != nil {
-		c.Set(billingSettlementObserverKey, observer)
-	}
-}
 
 func SetDurableAsyncBilling(c *gin.Context) {
 	if c != nil {
@@ -42,125 +32,8 @@ func UsesDurableAsyncBilling(c *gin.Context) bool {
 	return c != nil && c.GetBool(durableAsyncBillingKey)
 }
 
-func notifyBillingSettlementObserver(c *gin.Context, info *relaycommon.RelayInfo, actualQuota int) {
-	if c == nil {
-		return
-	}
-	observer, exists := c.Get(billingSettlementObserverKey)
-	if !exists {
-		return
-	}
-	if callback, ok := observer.(BillingSettlementObserver); ok {
-		callback(info, actualQuota)
-	}
-}
-
-// PreConsumeBilling 根据用户计费偏好创建 BillingSession 并执行预扣费。
-// 会话存储在 relayInfo.Billing 上，供后续 Settle / Refund 使用。
-const imageStudioPreheldQuotaKey = "image_studio_preheld_quota"
-
-// ImageStudioPrehold describes a submit-time funding hold that execute must adopt.
-type ImageStudioPrehold struct {
-	Quota          int
-	Source         string
-	SubscriptionId int
-	RequestId      string
-}
-
-// SetImageStudioPreheldQuota tells PreConsumeBilling that a wallet hold was
-// already taken when the durable studio job was submitted. Prefer
-// SetImageStudioPreheldBilling when the source may be subscription.
-func SetImageStudioPreheldQuota(c *gin.Context, quota int) {
-	SetImageStudioPreheldBilling(c, ImageStudioPrehold{
-		Quota:  quota,
-		Source: BillingSourceWallet,
-	})
-}
-
-// SetImageStudioPreheldBilling tells PreConsumeBilling that funding was already
-// reserved at job submit (wallet or subscription). Execute must not debit again.
-func SetImageStudioPreheldBilling(c *gin.Context, hold ImageStudioPrehold) {
-	if c == nil || hold.Quota < 0 {
-		return
-	}
-	if hold.Source == "" {
-		hold.Source = BillingSourceWallet
-	}
-	c.Set(imageStudioPreheldQuotaKey, hold)
-}
-
-func imageStudioPreheld(c *gin.Context) (ImageStudioPrehold, bool) {
-	if c == nil {
-		return ImageStudioPrehold{}, false
-	}
-	value, ok := c.Get(imageStudioPreheldQuotaKey)
-	if !ok {
-		return ImageStudioPrehold{}, false
-	}
-	switch held := value.(type) {
-	case ImageStudioPrehold:
-		if held.Quota < 0 {
-			return ImageStudioPrehold{}, false
-		}
-		return held, true
-	case int:
-		// Backward-compatible with older callers/tests that stored a bare int.
-		if held < 0 {
-			return ImageStudioPrehold{}, false
-		}
-		return ImageStudioPrehold{Quota: held, Source: BillingSourceWallet}, true
-	default:
-		return ImageStudioPrehold{}, false
-	}
-}
-
-// PreHoldImageStudioBilling reserves funding at job submit according to the
-// user's billing preference (subscription_first / wallet_first / ...).
-// Caller must set relayInfo.RequestId to the per-task request id first.
-func PreHoldImageStudioBilling(c *gin.Context, relayInfo *relaycommon.RelayInfo, quota int) (ImageStudioPrehold, *types.NewAPIError) {
-	if relayInfo == nil {
-		return ImageStudioPrehold{}, types.NewError(fmt.Errorf("relayInfo is nil"), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
-	}
-	if relayInfo.QuotaClamp != nil {
-		return ImageStudioPrehold{}, types.NewErrorWithStatusCode(relayInfo.QuotaClamp, types.ErrorCodeModelPriceError, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
-	}
-	if quota < 0 {
-		return ImageStudioPrehold{}, types.NewErrorWithStatusCode(fmt.Errorf("pre-consume quota cannot be negative: %d", quota), types.ErrorCodeModelPriceError, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
-	}
-	if quota == 0 {
-		return ImageStudioPrehold{}, nil
-	}
-
-	prevForce := relayInfo.ForcePreConsume
-	prevPlayground := relayInfo.IsPlayground
-	relayInfo.ForcePreConsume = true
-	relayInfo.IsPlayground = true
-	defer func() {
-		relayInfo.ForcePreConsume = prevForce
-		relayInfo.IsPlayground = prevPlayground
-		relayInfo.Billing = nil
-	}()
-
-	if c != nil {
-		c.Set(forceImmediateQuotaBillingKey, true)
-	}
-
-	session, apiErr := NewBillingSession(c, relayInfo, quota)
-	if apiErr != nil {
-		return ImageStudioPrehold{}, apiErr
-	}
-	hold := ImageStudioPrehold{
-		Quota:          session.GetPreConsumedQuota(),
-		Source:         relayInfo.BillingSource,
-		SubscriptionId: relayInfo.SubscriptionId,
-		RequestId:      relayInfo.RequestId,
-	}
-	if hold.Source == "" {
-		hold.Source = BillingSourceWallet
-	}
-	return hold, nil
-}
-
+// 会话已存在时（任务重试换到另一个渠道）把预扣补到 preConsumedQuota，
+// 和首次预扣一样必须由余额覆盖。
 func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycommon.RelayInfo) *types.NewAPIError {
 	if relayInfo != nil && relayInfo.QuotaClamp != nil {
 		return types.NewErrorWithStatusCode(
@@ -178,80 +51,31 @@ func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycom
 			types.ErrOptionWithSkipRetry(),
 		)
 	}
-	if held, ok := imageStudioPreheld(c); ok {
-		return adoptImageStudioPreheldBilling(c, relayInfo, held)
+	if relayInfo != nil && relayInfo.Billing == nil {
+		if studio := StudioBillingFor(c); studio != nil {
+			studio.Bind(relayInfo)
+		}
+	}
+	if relayInfo != nil && relayInfo.Billing != nil {
+		if err := ValidateBillingGroup(relayInfo); err != nil {
+			return types.NewErrorWithStatusCode(err, types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+		}
+		if err := relayInfo.Billing.ReserveBeforeSubmit(preConsumedQuota); err != nil {
+			var apiErr *types.NewAPIError
+			if errors.As(err, &apiErr) {
+				return apiErr
+			}
+			return types.NewErrorWithStatusCode(err, types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+		}
+		return nil
 	}
 	session, apiErr := NewBillingSession(c, relayInfo, preConsumedQuota)
 	if apiErr != nil {
 		return apiErr
 	}
 	relayInfo.Billing = session
-	notifyBillingSettlementObserver(c, relayInfo, session.GetPreConsumedQuota())
 	return nil
 }
-
-// adoptImageStudioPreheldBilling builds a BillingSession whose pre-consume was
-// already applied at job submit. Settlement still adjusts to the real charge.
-func adoptImageStudioPreheldBilling(c *gin.Context, relayInfo *relaycommon.RelayInfo, hold ImageStudioPrehold) *types.NewAPIError {
-	if relayInfo == nil {
-		return types.NewError(fmt.Errorf("relayInfo is nil"), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
-	}
-	held := hold.Quota
-	// 浏览器画室不绑定 API 令牌，接管预留时恢复这一计费身份。
-	if UsesDurableAsyncBilling(c) {
-		relayInfo.IsPlayground = true
-	}
-	userQuota, err := model.GetUserQuota(relayInfo.UserId, false)
-	if err != nil {
-		return types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
-	}
-	relayInfo.UserQuota = userQuota
-
-	var funding FundingSource
-	source := hold.Source
-	if source == "" {
-		source = BillingSourceWallet
-	}
-	if source == BillingSourceSubscription {
-		requestId := hold.RequestId
-		if requestId == "" {
-			requestId = relayInfo.RequestId
-		}
-		subFunding := &SubscriptionFunding{
-			requestId:      requestId,
-			userId:         relayInfo.UserId,
-			modelName:      relayInfo.GetBillingModelName(),
-			usingGroup:     relayInfo.UsingGroup,
-			amount:         int64(held),
-			subscriptionId: hold.SubscriptionId,
-			preConsumed:    int64(held),
-		}
-		if hold.SubscriptionId > 0 {
-			if planInfo, planErr := model.GetSubscriptionPlanInfoByUserSubscriptionId(hold.SubscriptionId); planErr == nil && planInfo != nil {
-				subFunding.PlanId = planInfo.PlanId
-				subFunding.PlanTitle = planInfo.PlanTitle
-			}
-		}
-		funding = subFunding
-	} else {
-		funding = &WalletFunding{userId: relayInfo.UserId, forceDB: true, consumed: held}
-	}
-
-	session := &BillingSession{
-		relayInfo:        relayInfo,
-		funding:          funding,
-		preConsumedQuota: held,
-	}
-	session.syncRelayInfo()
-	relayInfo.Billing = session
-	relayInfo.BillingSource = source
-	notifyBillingSettlementObserver(c, relayInfo, held)
-	return nil
-}
-
-// ---------------------------------------------------------------------------
-// SettleBilling — 后结算辅助函数
-// ---------------------------------------------------------------------------
 
 // SettleBilling 执行计费结算。如果 RelayInfo 上有 BillingSession 则通过 session 结算，
 // 否则回退到旧的 PostConsumeQuota 路径（兼容按次计费等场景）。
@@ -281,14 +105,13 @@ func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuo
 		if err := relayInfo.Billing.Settle(actualQuota); err != nil {
 			return err
 		}
-		notifyBillingSettlementObserver(ctx, relayInfo, actualQuota)
 
 		// 发送额度通知（订阅计费使用订阅剩余额度）
-		if actualQuota != 0 {
+		if actualQuota != 0 && StudioBillingFor(ctx) == nil {
 			if relayInfo.BillingSource == BillingSourceSubscription {
 				checkAndSendSubscriptionQuotaNotify(relayInfo)
 			} else {
-				checkAndSendQuotaNotify(relayInfo, actualQuota-preConsumed, preConsumed)
+				checkAndSendQuotaNotify(relayInfo)
 			}
 		}
 		return nil
@@ -301,22 +124,137 @@ func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuo
 			return err
 		}
 	}
-	notifyBillingSettlementObserver(ctx, relayInfo, actualQuota)
 	return nil
 }
 
-// SettleImageStudioPluginTask 原子保存画室插件的资金差额与恢复检查点，不影响普通 relay 结算。
-func SettleImageStudioPluginTask(c *gin.Context, task *model.Task, actualQuota int, checkpointData []byte) error {
-	var checkpoint struct {
-		Plugin *struct {
-			Settled bool `json:"settled"`
-		} `json:"plugin"`
+// StudioBilling owns the durable reservation for exactly one claimed task.
+// Reservation increases commit with the task. Final charges are applied only
+// by FinalizeImageStudioTask, in the transaction that publishes the asset.
+type StudioBilling struct {
+	Task         *model.Task
+	Info         *relaycommon.RelayInfo
+	Target       int
+	AfterPublish func()
+}
+
+func BindStudioTask(c *gin.Context, task *model.Task) *StudioBilling {
+	b := &StudioBilling{Task: task, Target: task.Quota}
+	SetDurableAsyncBilling(c)
+	c.Set("image_studio_billing", b)
+	return b
+}
+
+func StudioBillingFor(c *gin.Context) *StudioBilling {
+	if c == nil {
+		return nil
 	}
-	if err := common.Unmarshal(checkpointData, &checkpoint); err != nil {
+	value, _ := c.Get("image_studio_billing")
+	billing, _ := value.(*StudioBilling)
+	return billing
+}
+
+func (b *StudioBilling) Bind(info *relaycommon.RelayInfo) {
+	b.Info = info
+	info.IsPlayground = true
+	info.ForcePreConsume = true
+	info.Billing = b
+	info.RequestId = b.Task.PrivateData.RequestId
+	info.BillingSource = b.Task.PrivateData.BillingSource
+	info.SubscriptionId = b.Task.PrivateData.SubscriptionId
+	if info.SubscriptionId > 0 {
+		info.SubscriptionPreConsumed = int64(b.Task.Quota)
+	}
+	info.FinalPreConsumedQuota = b.Task.Quota
+}
+
+func (b *StudioBilling) ReserveBeforeSubmit(quota int) error { return b.Reserve(quota) }
+func (b *StudioBilling) Reserve(quota int) error {
+	if b.Info == nil || b.Task.UserId != b.Info.UserId || b.Task.Group != b.Info.UsingGroup {
+		return errors.New("studio funding group changed")
+	}
+	if b.Task.StudioPhase != model.StudioPending {
+		return errors.New("studio task already submitted")
+	}
+	if quota < 0 || quota > common.MaxQuota {
+		return errors.New("invalid studio reservation")
+	}
+	if quota > b.Task.Quota {
+		if b.Task.Quota == 0 && b.Task.PrivateData.BillingSource == "" {
+			if err := model.FundUnpricedStudioTask(b.Task, quota, b.Info.UserSetting.BillingPreference); err != nil {
+				return err
+			}
+		} else if err := model.SettleImageStudioPluginTask(b.Task, quota, b.Task.Data, false); err != nil {
+			return err
+		}
+		b.Bind(b.Info)
+	}
+	return nil
+}
+func (b *StudioBilling) GetPreConsumedQuota() int { return b.Task.Quota }
+func (b *StudioBilling) NeedsRefund() bool        { return false }
+func (b *StudioBilling) Refund(*gin.Context)      {}
+func (b *StudioBilling) Settle(quota int) error {
+	if quota < 0 || quota > common.MaxQuota {
+		return errors.New("invalid studio settlement")
+	}
+	b.Target = quota
+	return nil
+}
+
+// Mark the external operation before the network call. If the process dies
+// after this commit, a missing response does not authorize a second submit.
+func BeginStudioSubmission(c *gin.Context, info *relaycommon.RelayInfo) error {
+	b := StudioBillingFor(c)
+	if b == nil {
+		return nil
+	}
+	t := b.Task
+	if info == nil || info.ChannelMeta == nil || t.StudioPhase != model.StudioPending || t.UserId != info.UserId || t.Group != info.UsingGroup {
+		return errors.New("studio claim or group changed")
+	}
+	if err := ValidateBillingGroup(info); err != nil {
 		return err
 	}
-	if checkpoint.Plugin == nil {
-		return fmt.Errorf("image studio plugin checkpoint is missing")
+	if info.TaskRelayInfo != nil {
+		identity := model.InitTask(t.Platform, info)
+		t.PrivateData.Key = identity.PrivateData.Key
+		t.PrivateData.CredentialAccount = identity.PrivateData.CredentialAccount
 	}
-	return model.SettleImageStudioPluginTask(task, actualQuota, checkpointData, checkpoint.Plugin.Settled)
+	t.ChannelId = info.ChannelId
+	t.Properties.UpstreamModelName = info.UpstreamModelName
+	t.Properties.OriginModelName = info.OriginModelName
+	t.PrivateData.BillingContext = &model.TaskBillingContext{
+		ModelPrice: info.PriceData.ModelPrice, GroupRatio: info.PriceData.GroupRatioInfo.GroupRatio, ModelRatio: info.PriceData.ModelRatio,
+		OtherRatios: info.PriceData.OtherRatios(), OriginModelName: info.OriginModelName, PerCallBilling: info.PriceData.UsePrice, TieredSnapshot: info.TieredBillingSnapshot,
+	}
+	b.Info = info
+	return model.AdvanceStudioTask(t, model.StudioSending)
+}
+
+func RejectStudioSubmission(c *gin.Context, status int) {
+	if b := StudioBillingFor(c); b != nil && status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusConflict {
+		if err := model.AdvanceStudioTask(b.Task, model.StudioRejected); err != nil {
+			logger.LogError(c, err.Error())
+		}
+	}
+}
+
+// ValidateBillingGroup runs after routing, before price-based early returns.
+func ValidateBillingGroup(info *relaycommon.RelayInfo) error {
+	if info == nil || info.UserId <= 0 {
+		return nil
+	}
+	switch info.BillingSource {
+	case BillingSourceSubscription:
+		return model.CheckSubscriptionFunding(info.UserId, info.SubscriptionId, info.RequestId, info.UsingGroup)
+	case BillingSourceWallet:
+		allowed, err := model.UserActiveSubscriptionsAllowWalletOverflow(info.UserId, info.UsingGroup)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return errors.New("subscription does not permit wallet billing for the selected group")
+		}
+	}
+	return nil
 }

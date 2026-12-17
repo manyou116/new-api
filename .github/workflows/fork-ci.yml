@@ -41,6 +41,7 @@ jobs:
           go test ./...
           (cd relaykit && GOWORK=off go build ./...)
           (cd tokenkit && GOWORK=off go build ./...)
+          (cd pluginkit && GOWORK=off go build ./...)
 
   container:
     if: github.repository == 'manyou116/new-api'

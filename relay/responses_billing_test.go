@@ -38,11 +38,11 @@ type responsesFailingWriter struct {
 	cancelOn     string
 }
 
-func (w responsesFailingWriter) WriteString(s string) (int, error) {
-	if w.failTerminal && strings.HasPrefix(s, "event: response.completed\n") {
+func (w responsesFailingWriter) Write(p []byte) (int, error) {
+	if w.failTerminal && strings.Contains(w.Body.String()+string(p), "event: response.completed") {
 		return 0, errors.New("downstream write failed")
 	}
-	return w.ResponseRecorder.WriteString(s)
+	return w.ResponseRecorder.Write(p)
 }
 
 func (w responsesFailingWriter) Flush() {

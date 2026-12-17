@@ -99,7 +99,13 @@ func ReleaseImageStudioJobBodyForTask(task *model.Task) {
 		return
 	}
 	batch, exists, err := model.GetImageStudioBatchForTask(task.ID)
-	if err != nil || !exists || batch == nil {
+	if err != nil {
+		return
+	}
+	if !exists || batch == nil {
+		if task.Status != model.TaskStatusSuccess && task.Status != model.TaskStatusFailure {
+			return
+		}
 		RemoveImageStudioJobBody(task.PrivateData.StudioBodyKey)
 		return
 	}

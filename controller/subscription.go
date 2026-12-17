@@ -402,17 +402,31 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid ID")
 		return
 	}
+	var envelope struct {
+		Plan common.RawMessage `json:"plan"`
+	}
+	var fields map[string]common.RawMessage
 	var req AdminUpsertSubscriptionPlanRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := c.ShouldBindJSON(&envelope); err != nil || common.Unmarshal(envelope.Plan, &fields) != nil || len(fields) == 0 || common.Unmarshal(envelope.Plan, &req.Plan) != nil {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
+	}
+	for key, value := range fields {
+		if string(value) == "null" && key != "card_theme" {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+	}
+	var version *int64
+	if fields["updated_at"] != nil {
+		version = &req.Plan.UpdatedAt
 	}
 	if req.Plan.CardTheme != nil && !slices.Contains([]string{"", "auto", "cobalt", "sand", "sage", "graphite"}, *req.Plan.CardTheme) {
 		common.ApiErrorT(c, "Invalid card theme")
 		return
 	}
 
-	if strings.TrimSpace(req.Plan.Title) == "" {
+	if fields["title"] != nil && strings.TrimSpace(req.Plan.Title) == "" {
 		common.ApiErrorT(c, "Subscription plan title cannot be empty")
 		return
 	}
@@ -425,9 +439,6 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 		return
 	}
 	req.Plan.Id = id
-	if req.Plan.Currency == "" {
-		req.Plan.Currency = "USD"
-	}
 	req.Plan.Currency = "USD"
 	if req.Plan.DurationUnit == "" {
 		req.Plan.DurationUnit = model.SubscriptionDurationMonth
@@ -449,7 +460,10 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 		return
 	}
 	req.Plan.AllowedTokenGroups = allowedTokenGroups
-	defaultPlanWalletOverflow(&req.Plan, allowedTokenGroups)
+	if req.Plan.AllowWalletOverflow == nil && fields["disable_wallet_fallback"] != nil {
+		req.Plan.AllowWalletOverflow = common.GetPointer(!req.Plan.DisableWalletFallback)
+		fields["allow_wallet_overflow"] = fields["disable_wallet_fallback"]
+	}
 	req.Plan.UpgradeGroup = strings.TrimSpace(req.Plan.UpgradeGroup)
 	if req.Plan.UpgradeGroup != "" {
 		if _, ok := ratio_setting.GetGroupRatioCopy()[req.Plan.UpgradeGroup]; !ok {
@@ -465,64 +479,46 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 		}
 	}
 	req.Plan.QuotaResetPeriod = model.NormalizeResetPeriod(req.Plan.QuotaResetPeriod)
-	if req.Plan.QuotaResetPeriod == model.SubscriptionResetCustom && req.Plan.QuotaResetCustomSeconds <= 0 {
-		common.ApiErrorT(c, "Custom reset cycle must be greater than 0 seconds")
+
+	// Preserve omitted fields, including group snapshots and legacy payment settings.
+	updateMap := map[string]any{
+		"title":                      req.Plan.Title,
+		"subtitle":                   req.Plan.Subtitle,
+		"price_amount":               req.Plan.PriceAmount,
+		"currency":                   req.Plan.Currency,
+		"duration_unit":              req.Plan.DurationUnit,
+		"duration_value":             req.Plan.DurationValue,
+		"custom_seconds":             req.Plan.CustomSeconds,
+		"enabled":                    req.Plan.Enabled,
+		"sort_order":                 req.Plan.SortOrder,
+		"stripe_price_id":            req.Plan.StripePriceId,
+		"creem_product_id":           req.Plan.CreemProductId,
+		"waffo_pancake_product_id":   req.Plan.WaffoPancakeProductId,
+		"max_purchase_per_user":      req.Plan.MaxPurchasePerUser,
+		"total_amount":               req.Plan.TotalAmount,
+		"upgrade_group":              req.Plan.UpgradeGroup,
+		"downgrade_group":            req.Plan.DowngradeGroup,
+		"allowed_token_groups":       req.Plan.AllowedTokenGroups,
+		"quota_reset_period":         req.Plan.QuotaResetPeriod,
+		"quota_reset_custom_seconds": req.Plan.QuotaResetCustomSeconds,
+		"card_theme":                 req.Plan.CardTheme,
+	}
+	if req.Plan.AllowBalancePay != nil {
+		updateMap["allow_balance_pay"] = *req.Plan.AllowBalancePay
+	}
+	if req.Plan.AllowWalletOverflow != nil {
+		updateMap["allow_wallet_overflow"] = *req.Plan.AllowWalletOverflow
+	}
+	for key := range updateMap {
+		if _, present := fields[key]; !present {
+			delete(updateMap, key)
+		}
+	}
+	if len(updateMap) == 0 {
+		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-
-	err = model.DB.Transaction(func(tx *gorm.DB) error {
-		// update plan (allow zero values updates with map)
-		updateMap := map[string]any{
-			"title":                      req.Plan.Title,
-			"subtitle":                   req.Plan.Subtitle,
-			"price_amount":               req.Plan.PriceAmount,
-			"currency":                   req.Plan.Currency,
-			"duration_unit":              req.Plan.DurationUnit,
-			"duration_value":             req.Plan.DurationValue,
-			"custom_seconds":             req.Plan.CustomSeconds,
-			"enabled":                    req.Plan.Enabled,
-			"sort_order":                 req.Plan.SortOrder,
-			"stripe_price_id":            req.Plan.StripePriceId,
-			"creem_product_id":           req.Plan.CreemProductId,
-			"waffo_pancake_product_id":   req.Plan.WaffoPancakeProductId,
-			"max_purchase_per_user":      req.Plan.MaxPurchasePerUser,
-			"total_amount":               req.Plan.TotalAmount,
-			"upgrade_group":              req.Plan.UpgradeGroup,
-			"downgrade_group":            req.Plan.DowngradeGroup,
-			"allowed_token_groups":       req.Plan.AllowedTokenGroups,
-			"disable_wallet_fallback":    req.Plan.DisableWalletFallback,
-			"quota_reset_period":         req.Plan.QuotaResetPeriod,
-			"quota_reset_custom_seconds": req.Plan.QuotaResetCustomSeconds,
-			"updated_at":                 common.GetTimestamp(),
-		}
-		if req.Plan.CardTheme != nil {
-			updateMap["card_theme"] = *req.Plan.CardTheme
-		}
-		if req.Plan.AllowBalancePay != nil {
-			updateMap["allow_balance_pay"] = *req.Plan.AllowBalancePay
-		}
-		if req.Plan.AllowWalletOverflow != nil {
-			updateMap["allow_wallet_overflow"] = *req.Plan.AllowWalletOverflow
-		}
-		if err := tx.Model(&model.SubscriptionPlan{}).Where("id = ?", id).Updates(updateMap).Error; err != nil {
-			return err
-		}
-		// Active subscriptions keep purchase-time snapshots; push overflow +
-		// group scope when the admin updates the plan so the switch takes effect.
-		if req.Plan.AllowWalletOverflow != nil {
-			now := common.GetTimestamp()
-			if err := tx.Model(&model.UserSubscription{}).
-				Where("plan_id = ? AND status = ? AND end_time > ?", id, "active", now).
-				Updates(map[string]any{
-					"allow_wallet_overflow": *req.Plan.AllowWalletOverflow,
-					"allowed_token_groups":  req.Plan.AllowedTokenGroups,
-					"updated_at":            now,
-				}).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	err = model.UpdateSubscriptionPlan(id, version, updateMap)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -550,7 +546,7 @@ func AdminUpdateSubscriptionPlanStatus(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	if err := model.DB.Model(&model.SubscriptionPlan{}).Where("id = ?", id).Update("enabled", *req.Enabled).Error; err != nil {
+	if err := model.UpdateSubscriptionPlan(id, nil, map[string]any{"enabled": *req.Enabled}); err != nil {
 		common.ApiError(c, err)
 		return
 	}

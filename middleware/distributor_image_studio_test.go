@@ -18,7 +18,7 @@ func TestImageStudioGenerationReadsGroupAndNormalizesPath(t *testing.T) {
 	body := []byte(`{"model":"gpt-image-1","prompt":"cat","group":"vip"}`)
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodPost, "/pg/image-studio/generations", bytes.NewReader(body))
+	c.Request = httptest.NewRequest(http.MethodPost, "/pg/images/generations", bytes.NewReader(body))
 	c.Request.Header.Set("Content-Type", "application/json")
 	storage, err := common.CreateBodyStorage(body)
 	require.NoError(t, err)
@@ -31,5 +31,5 @@ func TestImageStudioGenerationReadsGroupAndNormalizesPath(t *testing.T) {
 	assert.Equal(t, "gpt-image-1", request.Model)
 	assert.Equal(t, "vip", request.Group)
 	assert.Equal(t, constant.RelayModeImagesGenerations, c.GetInt("relay_mode"))
-	assert.Equal(t, "/v1/images/generations", constant.NormalizeRequestPath(c.Request.URL.Path))
+	assert.Equal(t, "/v1/images/generations", common.NormalizeRelayPath(c.Request.URL.Path))
 }

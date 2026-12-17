@@ -95,8 +95,8 @@ func estimateImageStudioPerImageQuota(c *gin.Context, imageRequest *dto.ImageReq
 	if err != nil {
 		return 0, "", err
 	}
-	if priceData.QuotaToPreConsume < 0 {
-		return 0, relayInfo.UsingGroup, nil
+	if priceData.QuotaToPreConsume < 0 || relayInfo.QuotaClamp != nil {
+		return 0, relayInfo.UsingGroup, errors.New("invalid image studio estimate")
 	}
 	return priceData.QuotaToPreConsume, relayInfo.UsingGroup, nil
 }
@@ -252,12 +252,15 @@ func CreateImageStudioTask(c *gin.Context) {
 
 	// Funding hold at submit so concurrent batches cannot oversell quota/subscription.
 	// Uses the same billing preference path as normal relay (subscription_first, etc.).
-	perImageQuota, _, err := estimateImageStudioPerImageQuota(c, imageRequest)
+	perImageQuota, selectedGroup, err := estimateImageStudioPerImageQuota(c, imageRequest)
 	if err != nil {
 		common.ApiErrorMsg(c, err.Error())
 		return
 	}
 
+	if selectedGroup != "" {
+		relayInfo.UsingGroup = selectedGroup
+	}
 	batchID := "batch_" + common.GetUUID()
 	now := time.Now().Unix()
 	taskAction := constant.TaskActionImageGeneration
@@ -286,26 +289,7 @@ func CreateImageStudioTask(c *gin.Context) {
 		TotalCount: int(imageCount), Priority: priority, Status: model.ImageStudioBatchStatusSubmitting,
 		BodyKey: sharedBodyKey, ContentType: taskBodies[0].ContentType, RelayPath: relayPath,
 	}
-	if err := model.CreateImageStudioBatch(batch); err != nil {
-		service.RemoveImageStudioJobBody(sharedBodyKey)
-		common.ApiError(c, err)
-		return
-	}
-
-	taskDTOs := make([]*taskdto.TaskDto, 0, len(taskBodies))
-	inserted := make([]*model.Task, 0, len(taskBodies))
-	committed := false
-	defer func() {
-		if committed {
-			return
-		}
-		service.RemoveImageStudioJobBody(sharedBodyKey)
-		for _, task := range inserted {
-			failAndRefundImageStudioTask(task, "批量任务提交未完成，退回预占额度")
-		}
-		_ = model.DeleteImageStudioBatch(batch.ID)
-	}()
-
+	tasks := make([]*model.Task, 0, len(taskBodies))
 	for index := range taskBodies {
 		childRequestID := imageStudioChildRequestID(requestID, index, len(taskBodies))
 		task := model.InitTask(imageStudioTaskPlatform, relayInfo)
@@ -321,20 +305,6 @@ func CreateImageStudioTask(c *gin.Context) {
 		task.PrivateData.RequestId = childRequestID
 		task.PrivateData.NodeName = common.NodeName
 		task.PrivateData.TokenId = 0
-		if perImageQuota > 0 {
-			relayInfo.RequestId = childRequestID
-			hold, holdErr := service.PreHoldImageStudioBilling(c, relayInfo, perImageQuota)
-			if holdErr != nil {
-				common.ApiErrorMsg(c, holdErr.Error())
-				return
-			}
-			if hold.Quota > 0 {
-				task.Quota = hold.Quota
-				task.PrivateData.StudioHeldQuota = hold.Quota
-				task.PrivateData.BillingSource = hold.Source
-				task.PrivateData.SubscriptionId = hold.SubscriptionId
-			}
-		}
 		task.SetData(imageStudioTaskPayload{Request: imageStudioRequestMeta{
 			Model:      imageRequest.Model,
 			Prompt:     imageRequest.Prompt,
@@ -353,26 +323,24 @@ func CreateImageStudioTask(c *gin.Context) {
 		task.PrivateData.StudioContentType = taskBodies[0].ContentType
 		task.PrivateData.StudioRelayPath = relayPath
 
-		if err := task.Insert(); err != nil {
-			releaseImageStudioUncommittedHold(userID, task)
+		tasks = append(tasks, task)
+	}
+	if err := model.EnqueueImageStudioBatch(batch, tasks, perImageQuota, relayInfo.UserSetting.BillingPreference); err != nil {
+		// Commit errors can be ambiguous. Never remove a body referenced by a
+		// committed batch or independently compensate rolled-back reservations.
+		stored, found, lookupErr := model.GetImageStudioBatch(userID, batchID)
+		if lookupErr != nil || !found || stored.ID != batch.ID {
+			if lookupErr == nil && !found {
+				service.RemoveImageStudioJobBody(sharedBodyKey)
+			}
 			common.ApiError(c, err)
 			return
 		}
-		inserted = append(inserted, task)
-		if err := model.CreateImageStudioBatchItem(&model.ImageStudioBatchItem{
-			BatchDBID: batch.ID, TaskDBID: task.ID, BatchIndex: index + 1,
-		}); err != nil {
-			common.ApiError(c, err)
-			return
-		}
+	}
+	taskDTOs := make([]*taskdto.TaskDto, 0, len(tasks))
+	for _, task := range tasks {
 		taskDTOs = append(taskDTOs, relay.TaskModel2Dto(task))
 	}
-
-	if err := model.ActivateImageStudioBatch(batch.ID); err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	committed = true
 	responseTasks := taskDTOs
 	if len(responseTasks) > constant.ImageStudioInteractiveBatchLimit {
 		responseTasks = responseTasks[:constant.ImageStudioInteractiveBatchLimit]
@@ -447,23 +415,11 @@ func runImageStudioClaimedTask(task *model.Task) {
 	defer common.CleanupBodyStorage(c)
 	defer responseWriter.Close()
 
-	service.SetBillingSettlementObserver(c, func(info *relaycommon.RelayInfo, actualQuota int) {
-		persistImageStudioBillingSnapshot(task, info, actualQuota)
-	})
-	service.SetDurableAsyncBilling(c)
-	if task.PrivateData.StudioHeldQuota > 0 {
-		service.SetImageStudioPreheldBilling(c, service.ImageStudioPrehold{
-			Quota:          task.PrivateData.StudioHeldQuota,
-			Source:         task.PrivateData.BillingSource,
-			SubscriptionId: task.PrivateData.SubscriptionId,
-			RequestId:      task.PrivateData.RequestId,
-		})
-	}
+	billing := service.BindStudioTask(c, task)
 	c.Set(string(constant.ContextKeyImageStudioStrictB64), true)
 
-	payload, usage, quota, relayErr := executeImageStudioRelay(c, responseWriter, task)
+	payload, usage, _, relayErr := executeImageStudioRelay(c, responseWriter, task)
 	if relayErr != nil || payload == nil {
-		cleanupImageStudioTaskAssets(context.Background(), task)
 		reason := "上游未返回图片"
 		if relayErr != nil {
 			reason = relayErr.Error()
@@ -475,22 +431,22 @@ func runImageStudioClaimedTask(task *model.Task) {
 		return
 	}
 
-	task.Status = model.TaskStatusSuccess
-	task.Progress = "100%"
-	task.Quota = quota
-	task.FinishTime = time.Now().Unix()
-	task.UpdatedAt = task.FinishTime
-	task.FailReason = ""
 	var previous imageStudioTaskPayload
-	_ = common.Unmarshal(task.Data, &previous)
+	if err := common.Unmarshal(task.Data, &previous); err != nil {
+		logger.LogError(c, err.Error())
+		return
+	}
+	if previous.Plugin != nil {
+		previous.Plugin.Settled = true
+	}
 	task.SetData(imageStudioTaskPayload{Request: previous.Request, Response: payload, Usage: usage, Plugin: previous.Plugin})
-	if won, err := model.FinalizeImageStudioTask(task); err != nil {
-		cleanupImageStudioPayloadAssets(context.Background(), task, payload)
-		logger.LogError(context.Background(), fmt.Sprintf("image studio finish task %s failed: %s", task.TaskID, err.Error()))
-		failAndRefundImageStudioTask(task, "保存生成结果失败: "+err.Error())
-	} else if !won {
-		cleanupImageStudioPayloadAssets(context.Background(), task, payload)
-		refundImageStudioChargeAfterLostFinalUpdate(task, task.PrivateData.RequestId)
+	task.StudioTarget = billing.Target
+	if err := model.AdvanceStudioTask(task, model.StudioResult); err != nil {
+		logger.LogError(c, fmt.Sprintf("studio task %s result checkpoint failed: %s", task.TaskID, err))
+		return
+	}
+	if service.PublishStudioResult(task) && billing.AfterPublish != nil {
+		billing.AfterPublish()
 	}
 }
 
@@ -620,79 +576,19 @@ func parseImageStudioRelayError(status int, data []byte) error {
 	return fmt.Errorf("图片生成失败（HTTP %d）", status)
 }
 
-func persistImageStudioBillingSnapshot(task *model.Task, info *relaycommon.RelayInfo, actualQuota int) {
-	if task == nil || info == nil {
-		return
-	}
-	task.Quota = actualQuota
-	task.Group = info.UsingGroup
-	task.Properties.OriginModelName = info.OriginModelName
-	// The pre-consume observer runs before the relay handler initializes
-	// ChannelMeta. Keep the channel snapshot captured when the task was created
-	// until the settlement callback has authoritative channel metadata.
-	if info.ChannelMeta != nil {
-		task.ChannelId = info.ChannelMeta.ChannelId
-		task.Properties.UpstreamModelName = info.ChannelMeta.UpstreamModelName
-	}
-	task.PrivateData.BillingSource = info.BillingSource
-	task.PrivateData.SubscriptionId = info.SubscriptionId
-	// Browser Studio uses a session-backed virtual token; it must never mutate
-	// or persist a real API token quota.
-	task.PrivateData.TokenId = 0
-	task.PrivateData.NodeName = common.NodeName
-	task.PrivateData.BillingContext = &model.TaskBillingContext{
-		ModelPrice:      info.PriceData.ModelPrice,
-		GroupRatio:      info.PriceData.GroupRatioInfo.GroupRatio,
-		ModelRatio:      info.PriceData.ModelRatio,
-		OtherRatios:     info.PriceData.OtherRatios(),
-		OriginModelName: info.OriginModelName,
-		PerCallBilling:  common.StringsContains(constant.TaskPricePatches, info.OriginModelName) || info.PriceData.UsePrice,
-		TieredSnapshot:  info.TieredBillingSnapshot,
-	}
-	task.UpdatedAt = time.Now().Unix()
-	won, err := task.UpdateBillingSnapshot(model.TaskStatusInProgress)
-	if err != nil {
-		logger.LogError(context.Background(), fmt.Sprintf("persist image studio billing task %s failed: %s", task.TaskID, err.Error()))
-		return
-	}
-	if !won {
-		if _, err := task.UpdateBillingSnapshot(model.TaskStatusFailure); err != nil {
-			logger.LogError(context.Background(), fmt.Sprintf("persist failed image studio billing task %s failed: %s", task.TaskID, err.Error()))
-		}
-		_, _ = service.RefundImageStudioTaskQuotaOnce(context.Background(), task, "AI 画室任务结算时已进入失败终态")
-	}
-}
-
-// releaseImageStudioUncommittedHold returns a submit-time funding hold that
-// never became a durable task row (stage/insert failed before Insert).
-func releaseImageStudioUncommittedHold(userID int, task *model.Task) {
-	if task == nil || task.PrivateData.StudioHeldQuota <= 0 {
-		return
-	}
-	held := task.PrivateData.StudioHeldQuota
-	if task.PrivateData.BillingSource == service.BillingSourceSubscription {
-		requestID := strings.TrimSpace(task.PrivateData.RequestId)
-		if requestID == "" {
-			logger.LogError(context.Background(), fmt.Sprintf("release uncommitted image studio subscription hold user=%d quota=%d: missing request id", userID, held))
-			return
-		}
-		if err := model.RefundSubscriptionPreConsume(requestID); err != nil {
-			logger.LogError(context.Background(), fmt.Sprintf("release uncommitted image studio subscription hold user=%d quota=%d: %s", userID, held, err.Error()))
-		}
-		return
-	}
-	if err := model.IncreaseUserQuota(userID, held, true); err != nil {
-		logger.LogError(context.Background(), fmt.Sprintf("release uncommitted image studio hold user=%d quota=%d: %s", userID, held, err.Error()))
-	}
-}
-
 func failAndRefundImageStudioTask(task *model.Task, reason string) {
 	if task == nil {
 		return
 	}
-	service.BackfillTaskBillingFromConsumeLog(context.Background(), task, task.PrivateData.RequestId)
-	if failImageStudioTask(task, reason) && task.Quota > 0 {
-		_, _ = service.RefundImageStudioTaskQuotaOnce(context.Background(), task, reason)
+	if task.StudioPhase == model.StudioSending || task.StudioPhase == model.StudioPolling || task.StudioPhase == model.StudioResult {
+		logger.LogWarn(context.Background(), fmt.Sprintf("studio task %s awaiting reconciliation (phase=%s)", task.TaskID, task.StudioPhase))
+		return
+	}
+	if failImageStudioTask(task, reason) {
+		cleanupImageStudioTaskAssets(context.Background(), task)
+		if task.Quota > 0 {
+			_, _ = service.RefundImageStudioTaskQuotaOnce(context.Background(), task, reason)
+		}
 	}
 }
 
@@ -716,27 +612,4 @@ func failImageStudioTask(task *model.Task, reason string) bool {
 		return false
 	}
 	return won
-}
-
-func refundImageStudioChargeAfterLostFinalUpdate(settledTask *model.Task, requestID string) {
-	if settledTask == nil || settledTask.Quota < 0 {
-		return
-	}
-	task, exists, err := model.GetByOnlyTaskId(settledTask.TaskID)
-	if err != nil || !exists || task.Status != model.TaskStatusFailure {
-		return
-	}
-	task.Quota = settledTask.Quota
-	task.ChannelId = settledTask.ChannelId
-	task.Group = settledTask.Group
-	task.Properties = settledTask.Properties
-	task.PrivateData = settledTask.PrivateData
-	if task.PrivateData.BillingSource == "" {
-		service.BackfillTaskBillingFromConsumeLog(context.Background(), task, requestID)
-	}
-	task.UpdatedAt = time.Now().Unix()
-	if _, err := task.UpdateBillingSnapshot(model.TaskStatusFailure); err != nil {
-		logger.LogError(context.Background(), fmt.Sprintf("image studio persist late billing %s failed: %s", task.TaskID, err.Error()))
-	}
-	_, _ = service.RefundImageStudioTaskQuotaOnce(context.Background(), task, "AI 画室任务已进入失败终态，取消迟到的生图扣费")
 }

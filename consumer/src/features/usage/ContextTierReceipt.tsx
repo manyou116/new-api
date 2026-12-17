@@ -45,7 +45,7 @@ export function ContextTierReceipt(props: {
         })
       }
     } else if (quantity !== 0 || key === 'p') {
-      lines.push({ label: t(tokenPriceLabels[key]!), quantity, rate, upper: high })
+      lines.push({ label: t(tokenPriceLabels[key]!) + (key === 'cc12h' ? ' (12h)' : ''), quantity, rate, upper: high })
     }
   }
   const used = new Set(
@@ -73,7 +73,7 @@ export function ContextTierReceipt(props: {
               <th scope="col">{t('Input context length')}</th>
               {fields.map((key) => (
                 <th key={key} scope="col">
-                  {t(tokenPriceLabels[key]!)}
+                  {t(tokenPriceLabels[key]!)}{key === 'cc12h' && ' (12h)'}
                 </th>
               ))}
             </tr>

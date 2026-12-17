@@ -329,6 +329,13 @@ func TestClaimNextImageStudioTaskIsCAS(t *testing.T) {
 	}
 	require.NoError(t, task.Insert())
 
+	orphan, err := model.ClaimNextImageStudioTask()
+	require.NoError(t, err)
+	assert.Nil(t, orphan, "unattached tasks must not execute")
+	batch := &model.ImageStudioBatch{BatchID: "batch-claim-cas", UserID: 1, TotalCount: 1}
+	require.NoError(t, model.CreateImageStudioBatch(batch))
+	require.NoError(t, model.CreateImageStudioBatchItem(&model.ImageStudioBatchItem{BatchDBID: batch.ID, TaskDBID: task.ID, BatchIndex: 1}))
+
 	first, err := model.ClaimNextImageStudioTask()
 	require.NoError(t, err)
 	require.NotNil(t, first)
@@ -351,7 +358,7 @@ func TestClaimNextImageStudioTaskWaitsForBatchActivation(t *testing.T) {
 	require.NoError(t, model.CreateImageStudioBatch(batch))
 	task := &model.Task{
 		CreatedAt: now, UpdatedAt: now, SubmitTime: now,
-		TaskID: "task_claim_gated", Platform: constant.TaskPlatformImageStudio,
+		TaskID: "task_claim_gated", Group: "default", Platform: constant.TaskPlatformImageStudio,
 		UserId: 1, Status: model.TaskStatusQueued, Progress: "0%",
 		Data: json.RawMessage(`{"request":{"model":"gpt-image-1"}}`),
 	}
@@ -378,7 +385,10 @@ func TestClaimNextImageStudioTaskWaitsForBatchActivation(t *testing.T) {
 	require.True(t, exists)
 	assert.Equal(t, model.ImageStudioBatchStatusSubmitting, storedBatch.Status)
 
-	require.NoError(t, model.ActivateImageStudioBatch(batch.ID))
+	activated, failed, err := model.RecoverSubmittingStudioBatch(batch.ID, "incomplete")
+	require.NoError(t, err)
+	require.True(t, activated)
+	require.Empty(t, failed)
 	claimed, err := model.ClaimNextImageStudioTask()
 	require.NoError(t, err)
 	require.NotNil(t, claimed)
@@ -619,52 +629,26 @@ func TestImageStudioStreamingResponseRejectsInvalidJSONAndExcessiveDepth(t *test
 	}
 }
 
-func TestPersistImageStudioBillingSnapshotBeforeChannelMetaInitialization(t *testing.T) {
+func TestStudioSubmissionPersistsSelectedChannelOnlyWithValidClaim(t *testing.T) {
 	setupImageStudioAssetDB(t)
-	task := &model.Task{
-		TaskID:    "task_preconsume_snapshot",
-		UserId:    42,
-		Platform:  constant.TaskPlatformImageStudio,
-		Status:    model.TaskStatusInProgress,
-		ChannelId: 17,
-		Group:     "image-group",
-		Properties: model.Properties{
-			UpstreamModelName: "queued-image-model",
-		},
-	}
+	task := &model.Task{TaskID: "task_preconsume_snapshot", UserId: 42, Platform: constant.TaskPlatformImageStudio, Status: model.TaskStatusInProgress, ChannelId: 17, Group: "image-group", Quota: 37500, StudioPhase: model.StudioPending, StudioAttempt: "active"}
 	require.NoError(t, model.DB.Create(task).Error)
-	info := &relaycommon.RelayInfo{
-		UsingGroup:      "image-group",
-		OriginModelName: "gpt-image-1",
-		PriceData: types.PriceData{
-			ModelPrice:     0.01,
-			ModelRatio:     1,
-			GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1.5},
-		},
-	}
-
-	require.NotPanics(t, func() {
-		persistImageStudioBillingSnapshot(task, info, 37500)
-	})
-
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	info := &relaycommon.RelayInfo{UserId: 42, UsingGroup: task.Group, OriginModelName: "gpt-image-1", PriceData: types.PriceData{ModelPrice: 0.01, ModelRatio: 1, GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1.5}}}
+	service.BindStudioTask(ctx, task).Bind(info)
+	require.Error(t, service.BeginStudioSubmission(ctx, info))
+	info.ChannelMeta = &relaycommon.ChannelMeta{ChannelId: 29, UpstreamModelName: "final-image-model"}
+	require.NoError(t, service.BeginStudioSubmission(ctx, info))
+	require.Error(t, service.BeginStudioSubmission(ctx, info))
 	var stored model.Task
 	require.NoError(t, model.DB.First(&stored, task.ID).Error)
-	assert.Equal(t, 17, stored.ChannelId)
+	assert.Equal(t, 29, stored.ChannelId)
 	assert.Equal(t, "image-group", stored.Group)
 	assert.Equal(t, "gpt-image-1", stored.Properties.OriginModelName)
-	assert.Equal(t, "queued-image-model", stored.Properties.UpstreamModelName)
+	assert.Equal(t, "final-image-model", stored.Properties.UpstreamModelName)
+	assert.Equal(t, 37500, stored.Quota)
 	require.NotNil(t, stored.PrivateData.BillingContext)
 	assert.Equal(t, 1.5, stored.PrivateData.BillingContext.GroupRatio)
-
-	info.ChannelMeta = &relaycommon.ChannelMeta{
-		ChannelId:         29,
-		UpstreamModelName: "final-image-model",
-	}
-	persistImageStudioBillingSnapshot(task, info, 40000)
-	require.NoError(t, model.DB.First(&stored, task.ID).Error)
-	assert.Equal(t, 29, stored.ChannelId)
-	assert.Equal(t, "final-image-model", stored.Properties.UpstreamModelName)
-	assert.Equal(t, 40000, stored.Quota)
 }
 
 func TestLegacyImageStudioBase64RemainsAccessibleAfterSanitizing(t *testing.T) {

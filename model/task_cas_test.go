@@ -13,7 +13,10 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
 func TestMain(m *testing.M) {
@@ -109,6 +112,76 @@ func insertTask(t *testing.T, task *Task) {
 	task.CreatedAt = time.Now().Unix()
 	task.UpdatedAt = time.Now().Unix()
 	require.NoError(t, DB.Create(task).Error)
+}
+
+func TestUnfinishedTaskQueriesDatabaseMatrix(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			var driver gorm.Dialector
+			switch dialect {
+			case "sqlite":
+				driver = sqlite.Open(":memory:")
+			case "mysql":
+				dsn := os.Getenv("TEST_MYSQL_DSN")
+				if dsn == "" {
+					t.Skip("TEST_MYSQL_DSN is not configured")
+				}
+				driver = mysql.Open(dsn)
+			case "postgres":
+				dsn := os.Getenv("TEST_POSTGRES_DSN")
+				if dsn == "" {
+					t.Skip("TEST_POSTGRES_DSN is not configured")
+				}
+				driver = postgres.Open(dsn)
+			}
+			db, err := gorm.Open(driver, &gorm.Config{NamingStrategy: schema.NamingStrategy{TablePrefix: "task_polling_test_"}})
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			sqlDB.SetMaxOpenConns(1)
+			previousDB := DB
+			DB = db
+			t.Cleanup(func() {
+				DB = previousDB
+				assert.NoError(t, db.Migrator().DropTable(&Task{}))
+				assert.NoError(t, sqlDB.Close())
+			})
+			require.NoError(t, db.AutoMigrate(&Task{}))
+			var version string
+			versionQuery := "SELECT version()"
+			if dialect == "sqlite" {
+				versionQuery = "SELECT sqlite_version()"
+			}
+			require.NoError(t, db.Raw(versionQuery).Scan(&version).Error)
+			t.Logf("database version: %s", version)
+			assert.False(t, HasUnfinishedSyncTasks())
+
+			const cutoff int64 = 1_800_000_000
+			for _, status := range []TaskStatus{"", TaskStatusNotStart, TaskStatusSubmitted, TaskStatusQueued, TaskStatusInProgress, TaskStatusUnknown, TaskStatusSuccess, TaskStatusFailure} {
+				for _, progress := range []string{"99%", "100%"} {
+					t.Run(string(status)+"/"+progress, func(t *testing.T) {
+						task := &Task{TaskID: "query_candidate", Status: status, Progress: progress, SubmitTime: cutoff - 1}
+						insertTask(t, task)
+						t.Cleanup(func() { assert.NoError(t, db.Delete(task).Error) })
+						unfinished := status != TaskStatusSuccess && status != TaskStatusFailure
+						assert.Equal(t, unfinished, HasUnfinishedSyncTasks())
+						if unfinished {
+							require.Len(t, GetAllUnFinishSyncTasks(1), 1)
+							assert.Equal(t, task.ID, GetAllUnFinishSyncTasks(1)[0].ID)
+							require.Len(t, GetTimedOutUnfinishedTasks(cutoff, 1), 1)
+							assert.Equal(t, task.ID, GetTimedOutUnfinishedTasks(cutoff, 1)[0].ID)
+						} else {
+							assert.Empty(t, GetAllUnFinishSyncTasks(1))
+							assert.Empty(t, GetTimedOutUnfinishedTasks(cutoff, 1))
+						}
+						require.NoError(t, db.Model(task).Update("submit_time", cutoff).Error)
+						assert.Empty(t, GetTimedOutUnfinishedTasks(cutoff, 1), "the timeout cutoff is exclusive")
+						assert.Equal(t, unfinished, HasUnfinishedSyncTasks())
+					})
+				}
+			}
+		})
+	}
 }
 
 func TestGetTaskForProtocolObservationScopesOwnerAndPlatform(t *testing.T) {
@@ -283,31 +356,20 @@ func TestUpdateWithStatus_Lose(t *testing.T) {
 	assert.EqualValues(t, TaskStatusFailure, reloaded.Status) // unchanged
 }
 
-func TestUpdateBillingSnapshotOnlyTouchesBillingColumns(t *testing.T) {
+func TestStaleStudioClaimCannotChangeBillingOrPublish(t *testing.T) {
 	truncateTables(t)
-	task := &Task{
-		TaskID:   "task_billing_snapshot",
-		Status:   TaskStatusInProgress,
-		Progress: "40%",
-		Data:     json.RawMessage(`{"keep":true}`),
-	}
+	task := &Task{TaskID: "task_billing_snapshot", Status: TaskStatusInProgress, Progress: "40%", StudioAttempt: "current", StudioPhase: StudioPending, Platform: constant.TaskPlatformImageStudio, Quota: 345, Data: json.RawMessage(`{"keep":true}`)}
 	insertTask(t, task)
-	task.Quota = 345
-	task.ChannelId = 12
-	task.Group = "vip"
-	task.Properties.OriginModelName = "gpt-image-1"
-	task.PrivateData.RequestId = "req_snapshot"
-	won, err := task.UpdateBillingSnapshot(TaskStatusInProgress)
+	task.StudioAttempt = "stale"
+	task.Quota = 0
+	task.Status = TaskStatusFailure
+	won, err := task.UpdateWithStatus(TaskStatusInProgress)
 	require.NoError(t, err)
-	assert.True(t, won)
-
+	assert.False(t, won)
+	require.Error(t, AdvanceStudioTask(task, StudioSending))
 	var reloaded Task
 	require.NoError(t, DB.First(&reloaded, task.ID).Error)
 	assert.Equal(t, 345, reloaded.Quota)
-	assert.Equal(t, 12, reloaded.ChannelId)
-	assert.Equal(t, "vip", reloaded.Group)
-	assert.Equal(t, "gpt-image-1", reloaded.Properties.OriginModelName)
-	assert.Equal(t, "req_snapshot", reloaded.PrivateData.RequestId)
 	assert.Equal(t, "40%", reloaded.Progress)
 	assert.JSONEq(t, `{"keep":true}`, string(reloaded.Data))
 }

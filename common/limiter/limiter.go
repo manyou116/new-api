@@ -4,21 +4,40 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"strings"
+	"sync"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/go-redis/redis/v8"
 )
 
 //go:embed lua/rate_limit.lua
 var rateLimitScript string
 
-var tokenBucketScript = redis.NewScript(rateLimitScript)
-
 type RedisLimiter struct {
-	client *redis.Client
+	client         *redis.Client
+	limitScriptSHA string
 }
 
-func New(_ context.Context, r *redis.Client) *RedisLimiter {
-	return &RedisLimiter{client: r}
+var (
+	instance *RedisLimiter
+	once     sync.Once
+)
+
+func New(ctx context.Context, r *redis.Client) *RedisLimiter {
+	once.Do(func() {
+		// 预加载脚本
+		limitSHA, err := r.ScriptLoad(ctx, rateLimitScript).Result()
+		if err != nil {
+			common.SysLog(common.LogText("Failed to load rate limit script: %v", err))
+		}
+		instance = &RedisLimiter{
+			client:         r,
+			limitScriptSHA: limitSHA,
+		}
+	})
+
+	return instance
 }
 
 func (rl *RedisLimiter) Allow(ctx context.Context, key string, opts ...Option) (bool, error) {
@@ -34,11 +53,10 @@ func (rl *RedisLimiter) Allow(ctx context.Context, key string, opts ...Option) (
 		opt(config)
 	}
 
-	// Run falls back from EVALSHA to EVAL on NOSCRIPT, recovering the same
-	// request after Redis loses its script cache without resetting its bucket.
-	result, err := tokenBucketScript.Run(
+	// 执行限流
+	result, err := rl.client.EvalSha(
 		ctx,
-		rl.client,
+		rl.limitScriptSHA,
 		[]string{key},
 		config.Requested,
 		config.Rate,
@@ -46,6 +64,20 @@ func (rl *RedisLimiter) Allow(ctx context.Context, key string, opts ...Option) (
 	).Int()
 
 	if err != nil {
+		if strings.HasPrefix(err.Error(), "NOSCRIPT ") {
+			result, err := rl.client.Eval(
+				ctx,
+				rateLimitScript,
+				[]string{key},
+				config.Requested,
+				config.Rate,
+				config.Capacity,
+			).Int()
+			if err != nil {
+				return false, fmt.Errorf("rate limit failed: %w", err)
+			}
+			return result == 1, nil
+		}
 		return false, fmt.Errorf("rate limit failed: %w", err)
 	}
 	return result == 1, nil

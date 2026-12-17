@@ -36,14 +36,19 @@ end
 return {1, count, ttl}
 `
 
-const (
-	imageStudioEstimateRateLimitNum      = 120
-	imageStudioEstimateRateLimitDuration = 60
-	imageStudioSubmitRateLimitNum        = 30
-	imageStudioSubmitRateLimitDuration   = 60
-)
+// statusClientClosedRequest is the nginx convention for a request the client
+// abandoned before the server responded. It is never seen by the client and
+// only keeps access logs from counting the abort as a server error.
+const statusClientClosedRequest = 499
 
 var inMemoryRateLimiter common.InMemoryRateLimiter
+
+// requestCanceledByClient reports whether a Redis rate limit failure was caused
+// by the client closing its request. A deadline or any other Redis failure is
+// still a server error, so the limiter keeps failing closed for those.
+func requestCanceledByClient(c *gin.Context, err error) bool {
+	return errors.Is(err, context.Canceled) && errors.Is(c.Request.Context().Err(), context.Canceled)
+}
 
 var defNext = func(c *gin.Context) {
 	c.Next()
@@ -122,6 +127,10 @@ func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark st
 		duration,
 	)
 	if err != nil {
+		if requestCanceledByClient(c, err) {
+			c.AbortWithStatus(statusClientClosedRequest)
+			return
+		}
 		logger.LogError(c.Request.Context(), common.LogText("rate limit check failed (mark=%s): %v", mark, err))
 		c.Status(http.StatusInternalServerError)
 		c.Abort()
@@ -201,19 +210,6 @@ func CriticalRateLimit() func(c *gin.Context) {
 	return defNext
 }
 
-// ImageStudioEstimateRateLimit isolates interactive price previews from
-// security-sensitive operations and from task submissions. UserAuth must run
-// before this middleware.
-func ImageStudioEstimateRateLimit() func(c *gin.Context) {
-	return userRateLimitFactory(imageStudioEstimateRateLimitNum, imageStudioEstimateRateLimitDuration, "ISE")
-}
-
-// ImageStudioSubmitRateLimit protects task creation without allowing prompt
-// edits and price previews to consume the same quota. UserAuth must run first.
-func ImageStudioSubmitRateLimit() func(c *gin.Context) {
-	return userRateLimitFactory(imageStudioSubmitRateLimitNum, imageStudioSubmitRateLimitDuration, "ISS")
-}
-
 func UserCriticalRateLimit(scope string) func(c *gin.Context) {
 	if !common.CriticalRateLimitEnable {
 		return defNext
@@ -270,6 +266,10 @@ func userRateLimitFactory(maxRequestNum int, duration int64, mark string) func(c
 func userRedisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, key string) {
 	allowed, _, ttlSeconds, err := redisFixedWindowTake(c.Request.Context(), key, maxRequestNum, duration)
 	if err != nil {
+		if requestCanceledByClient(c, err) {
+			c.AbortWithStatus(statusClientClosedRequest)
+			return
+		}
 		logger.LogError(c.Request.Context(), common.LogText("rate limit check failed (key=%s): %v", key, err))
 		c.Status(http.StatusInternalServerError)
 		c.Abort()
