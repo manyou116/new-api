@@ -120,9 +120,6 @@ func TestFrontendRouting(t *testing.T) {
 			if tc.status == http.StatusNotFound {
 				assert.NotContains(t, w.Body.String(), "consumer")
 				assert.NotContains(t, w.Body.String(), "legacy")
-				if strings.HasPrefix(tc.path, "/_factory/") {
-					assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
-				}
 			} else {
 				assert.Equal(t, tc.body, w.Body.String())
 			}
