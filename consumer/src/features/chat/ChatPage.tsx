@@ -14,6 +14,7 @@ import {
   Trash2,
   X,
   BookOpen,
+  CircleHelp,
   Lightbulb,
   PencilLine,
   Plus,
@@ -74,7 +75,7 @@ function ChatWorkspace(props: { userId: number }) {
   const [rename, setRename] = useState<Conversation | null>(null)
   const [remove, setRemove] = useState<Conversation | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
-  const [historyCollapsed, setHistoryCollapsed] = useState(false)
+  const [historyCollapsed, setHistoryCollapsed] = useState(() => conversations.length === 0)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [attachmentHelp, setAttachmentHelp] = useState(false)
   const [localHistoryHelp, setLocalHistoryHelp] = useState(false)
@@ -379,7 +380,7 @@ function ChatWorkspace(props: { userId: number }) {
             variant="ghost"
             className="icon-button"
             aria-label={t('Hide conversations')}
-            title={t('Hide conversations')}
+            showTooltip
             onClick={() => setHistoryCollapsed(true)}
           >
             <PanelLeftClose size={18} />
@@ -423,7 +424,7 @@ function ChatWorkspace(props: { userId: number }) {
             variant="ghost"
             className="icon-button chat-history-expand"
             aria-label={t('Show conversations')}
-            title={t('Show conversations')}
+            showTooltip
             onClick={() => setHistoryCollapsed(false)}
           >
             <PanelLeftOpen size={19} />
@@ -431,6 +432,7 @@ function ChatWorkspace(props: { userId: number }) {
           <Button
             variant="ghost"
             className="icon-button chat-mobile-history"
+            showTooltip
             aria-label={t('Conversations')}
             onClick={() => setHistoryOpen(true)}
           >
@@ -442,7 +444,7 @@ function ChatWorkspace(props: { userId: number }) {
               variant="ghost"
               className="icon-button"
               aria-label={t('New conversation')}
-              title={t('New conversation')}
+              showTooltip
               onClick={startConversation}
             >
               <PencilLine size={19} />
@@ -451,7 +453,7 @@ function ChatWorkspace(props: { userId: number }) {
               variant="ghost"
               className="icon-button"
               aria-label={t('Conversation options')}
-              title={t('Conversation options')}
+              showTooltip
               onClick={() => setOptionsOpen(true)}
             >
               <MoreHorizontal size={21} />
@@ -475,9 +477,6 @@ function ChatWorkspace(props: { userId: number }) {
               <div className="chat-welcome">
                 <SiteMark />
                 <h1>{t('What is on your mind?')}</h1>
-                <p className="muted">
-                  {t('A fresh perspective, a first draft, or your next big idea. Start here.')}
-                </p>
               </div>
             ) : (
               <div className="chat-messages" role="log" aria-label={t('Conversation messages')}>
@@ -519,7 +518,7 @@ function ChatWorkspace(props: { userId: number }) {
                 variant="secondary"
                 className="chat-jump-latest icon-button"
                 aria-label={t('Jump to latest')}
-                title={t('Jump to latest')}
+                showTooltip
                 onClick={() => {
                   nearBottom.current = true
                   setShowLatest(false)
@@ -591,7 +590,7 @@ function ChatWorkspace(props: { userId: number }) {
                     variant="ghost"
                     className="icon-button"
                     aria-label={t('Remove attachment')}
-                    title={t('Remove attachment')}
+                    showTooltip
                     disabled={busy}
                     onClick={() => setAttachment(null)}
                   >
@@ -643,23 +642,23 @@ function ChatWorkspace(props: { userId: number }) {
                   />
                   <Button
                     variant="ghost"
-                    className="icon-button"
+                    className="chat-attach"
                     aria-label={t('Images and files')}
-                    title={t('Images and files')}
+                    showTooltip
                     disabled={busy || readingFile}
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    <Plus size={21} />
+                    <Paperclip size={16} aria-hidden />
+                    <span>{t('Images and files')}</span>
                   </Button>
                   <Button
                     variant="ghost"
                     className="chat-attachment-help"
                     aria-label={t('Attachment help')}
-                    title={t('Attachment help')}
+                    showTooltip
                     onClick={() => setAttachmentHelp(true)}
                   >
-                    <Paperclip size={14} />
-                    <span>{t('Images and files')}</span>
+                    <CircleHelp size={16} aria-hidden />
                   </Button>
                 </div>
                 <span className="chat-shortcut muted">{t('Shift + Enter for a new line')}</span>
@@ -671,7 +670,7 @@ function ChatWorkspace(props: { userId: number }) {
                       if (activeId) abortRefs.current.get(activeId)?.abort()
                     }}
                     aria-label={t('Stop response')}
-                    title={t('Stop response')}
+                    showTooltip
                   >
                     <Square size={16} fill="currentColor" />
                   </Button>
@@ -683,7 +682,7 @@ function ChatWorkspace(props: { userId: number }) {
                       (!draft.trim() && !attachment) || readingFile || !model || !catalog.group
                     }
                     aria-label={t('Send message')}
-                    title={t('Send message')}
+                    showTooltip
                   >
                     <ArrowUp size={20} />
                   </Button>
@@ -937,6 +936,7 @@ function ChatWorkspace(props: { userId: number }) {
         open={responseAction !== null}
         onClose={() => setResponseAction(null)}
         title={t('Send another billed request?')}
+        confirmVariant="primary"
         description={t(
           'Continuing or regenerating sends a new request using this conversation and the currently selected model and service group. It may incur another charge.',
         )}

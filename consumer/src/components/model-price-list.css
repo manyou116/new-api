@@ -26,6 +26,10 @@
 }
 .price-comparison-toolbar > span {
   flex-shrink: 0;
+  max-width: 40%;
+  overflow-wrap: anywhere;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 .price-comparison-unit {
   display: flex;
@@ -88,18 +92,17 @@
   color: var(--muted);
 }
 .price-comparison-icon {
+  flex-shrink: 0;
   width: 34px;
   height: 34px;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-radius: 10px;
+  background: var(--art-layers) center / contain no-repeat;
+  filter: drop-shadow(0 2px 2px #3e342412);
 }
-.price-comparison-icon.image {
-  color: var(--muted);
-  background: var(--surface-2);
+.price-comparison-icon[data-category='chat'] {
+  background-image: var(--art-chat);
+}
+.price-comparison-icon[data-category='image'] {
+  background-image: var(--art-image);
 }
 .price-comparison-values {
   margin: 0;
@@ -159,14 +162,6 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
-}
-.price-comparison-detail .quote-form {
-  margin-bottom: 0;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: end;
-}
-.price-comparison-detail .quote-form > .button {
-  grid-column: auto;
 }
 .price-comparison-footnote {
   color: var(--muted);
@@ -234,12 +229,6 @@
   .price-comparison-detail .model-price {
     padding: 14px;
   }
-  .price-comparison-detail .quote-form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .price-comparison-detail .quote-form > .button {
-    grid-column: 1/-1;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .price-comparison-detail {
@@ -276,6 +265,9 @@
   display: block;
   text-align: right;
   margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.5;
 }
 @media (max-width: 700px) {
   .price-summary-unit {

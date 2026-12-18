@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120" fill="none">
+  <defs>
+    <linearGradient id="ceramic" x2=".21" y2="1">
+      <stop stop-color="#edf4e8"/><stop offset="1" stop-color="#a6c9b9"/>
+    </linearGradient>
+    <linearGradient id="metal" x2="1" y2=".35">
+      <stop stop-color="#45675e"/><stop offset=".18" stop-color="#94b5a5"/><stop offset=".65" stop-color="#688d7f"/><stop offset=".98" stop-color="#42665b"/>
+    </linearGradient>
+    <linearGradient id="paper" x1=".18" x2=".28" y2="1">
+      <stop stop-color="#fff8df"/><stop offset=".35" stop-color="#fffffb"/><stop offset=".85" stop-color="#faf5e4"/><stop offset="1" stop-color="#cfcabd"/>
+    </linearGradient>
+    <linearGradient id="foil">
+      <stop stop-color="#c68453"/><stop offset=".2" stop-color="#ffdaa0"/><stop offset=".6" stop-color="#fce7b9"/><stop offset="1" stop-color="#d4935b"/>
+    </linearGradient>
+    <path id="slip" d="M70 72V23c0-6-1-9-3-13l6 3 5-4 6 4 5-4 6 4 5-4 6 4 5-4 6 4 5-4 6 4 5-4q-3 6-3 15v48Z"/>
+  </defs>
+  <g transform="rotate(-7 100 60)">
+    <rect x="41" y="50" width="118" height="56" rx="15" fill="url(#metal)" stroke="#5e8377"/>
+    <rect x="41" y="43" width="118" height="52" rx="15" fill="url(#ceramic)" stroke="#7ca596"/>
+    <rect x="42" y="44" width="116" height="50" rx="14" stroke="#fff" opacity=".7"/>
+    <rect x="54" y="62" width="92" height="12" rx="6" fill="#f0f5e7"/>
+    <rect x="54" y="61" width="92" height="12" rx="6" fill="#79988d"/>
+    <rect x="56" y="65" width="88" height="7" rx="3.5" fill="#354b49"/>
+    <circle cx="137" cy="84" r="3.5" fill="#4e675e"/>
+    <circle cx="137" cy="83.5" r="2.4" fill="#ffd197"/>
+    <path d="M54 84h14" stroke="#74968b" stroke-width="3" stroke-linecap="round"/>
+    <use href="#slip" x="4" fill="#445448" opacity=".2"/>
+    <use href="#slip" fill="url(#paper)" stroke="#c7b69a" stroke-linejoin="round"/>
+    <path d="M78 23h18" stroke="#cc7654" stroke-width="4" stroke-linecap="round"/>
+    <path d="M78 32h43m-43 7h23m12 0h8M78 46h18m15 0h10M78 61h11m13 0h19" stroke="#849294" stroke-width="2.3" stroke-linecap="round"/>
+    <path d="M77 54h46" stroke="#b4afa5" stroke-dasharray="3 2"/>
+  </g>
+  <g transform="rotate(16 145 86)">
+    <rect x="126" y="96" width="39" height="8" rx="4" fill="#99592f"/>
+    <rect x="126" y="93" width="39" height="8" rx="4" fill="url(#foil)" stroke="#ebc58e"/>
+    <ellipse cx="145.5" cy="94" rx="19.5" ry="5" fill="#f9daa0" stroke="#c19460"/>
+    <ellipse cx="145.5" cy="94" rx="14" ry="2.5" stroke="#d4aa70"/>
+  </g>
+  <path d="M39 20q0 10-10 10 10 0 10 10 0-10 10-10-10 0-10-10Z" fill="#d7a166"/>
+  <circle cx="55" cy="20" r="2" fill="#7b998e"/><circle cx="168" cy="48" r="2.5" fill="#e6bf82"/>
+</svg>

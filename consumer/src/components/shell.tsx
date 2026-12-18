@@ -11,7 +11,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   MessageCircle,
-  Plus,
   ReceiptText,
   Settings2,
   Sparkles,
@@ -20,11 +19,12 @@ import {
   ChartNoAxesCombined,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { toIntlLocale } from '@/i18n/languages'
 import { useSession } from '@/lib/session'
 import { useStatus } from '@/lib/status'
 import { formatBalance } from '@/lib/format'
 import { readPreference, savePreference } from '@/lib/preferences'
-import { Button, LoadingState, Modal } from './ui'
+import { ActionTooltip, Button, LoadingState, Modal } from './ui'
 import { Preferences } from './preferences'
 import { FrontendEntry } from './frontend-entry'
 import { AnnouncementButton } from '@/features/announcements'
@@ -38,17 +38,17 @@ const creativeNav = [
 const accountNav = [
   { to: '/keys', label: 'API keys', icon: KeyRound },
   { to: '/usage', label: 'Usage', icon: ChartNoAxesCombined },
-  { to: '/wallet', label: 'Wallet', icon: Wallet },
-  { to: '/plans', label: 'Plans', icon: CreditCard },
-  { to: '/orders', label: 'Orders', icon: ReceiptText },
+  { to: '/wallet', label: 'My wallet', icon: Wallet },
+  { to: '/plans', label: 'My cards', icon: CreditCard },
+  { to: '/orders', label: 'Payment records', icon: ReceiptText },
 ] as const
 export function AppShell() {
   const { t, i18n } = useTranslation()
   const { user } = useSession()
   const status = useStatus()
   const location = useLocation()
+  const isWallet = /^\/wallet\/?$/.test(location.pathname)
   const isChat = /\/chat\/?$/.test(location.pathname)
-  const isStudio = /\/(?:studio|image-studio)\/?$/.test(location.pathname)
   const [navCollapsed, setNavCollapsed] = useState(
     () => readPreference('navigation:collapsed') === 'true',
   )
@@ -69,67 +69,81 @@ export function AppShell() {
         >
           <X size={18} />
         </Button>
+        <Button
+          variant="ghost"
+          className="sidebar-toggle"
+          aria-label={t(navCollapsed ? 'Expand navigation' : 'Collapse navigation')}
+          showTooltip
+          aria-expanded={!navCollapsed}
+          onClick={() => {
+            setNavCollapsed((value) => {
+              savePreference('navigation:collapsed', String(!value))
+              return !value
+            })
+          }}
+        >
+          {navCollapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+        </Button>
       </div>
-      <Button
-        variant="ghost"
-        className="sidebar-toggle"
-        aria-label={t(navCollapsed ? 'Expand navigation' : 'Collapse navigation')}
-        title={t(navCollapsed ? 'Expand navigation' : 'Collapse navigation')}
-        aria-expanded={!navCollapsed}
-        onClick={() => {
-          setNavCollapsed((value) => {
-            savePreference('navigation:collapsed', String(!value))
-            return !value
-          })
-        }}
-      >
-        {navCollapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
-        <span>{t('Collapse navigation')}</span>
-      </Button>
-      <Link to="/chat" className="button new-chat-button">
-        <Plus size={18} />
-        {t('Ask your first question')}
-      </Link>
       <nav aria-label={t('Main navigation')}>
         <span className="nav-section-label">{t('AI SERVICES')}</span>
         {creativeNav.map((item) => (
-          <Link
-            to={item.to}
+          <ActionTooltip
             key={item.to}
-            aria-label={t(item.label)}
-            title={t(item.label)}
-            activeProps={{ className: 'nav-link active' }}
-            inactiveProps={{ className: 'nav-link' }}
+            label={t(item.label)}
+            side="right"
+            disabled={!navCollapsed || mobileOpen}
           >
-            <item.icon size={19} />
-            <span>{t(item.label)}</span>
-            {item.to === '/studio' && <span className="nav-dot" />}
-          </Link>
+            <Link
+              to={item.to}
+              aria-label={t(item.label)}
+              className={
+                item.to === '/studio' && /^\/library\/?$/.test(location.pathname)
+                  ? 'nav-link active'
+                  : 'nav-link'
+              }
+              activeProps={{ className: 'active' }}
+            >
+              <item.icon size={19} />
+              <span>{t(item.label)}</span>
+            </Link>
+          </ActionTooltip>
         ))}
         <span className="nav-section-label account-nav-label">{t('ACCESS AND BILLING')}</span>
         {accountNav.map((item) => (
-          <Link
-            to={item.to}
+          <ActionTooltip
             key={item.to}
-            aria-label={t(item.label)}
-            title={t(item.label)}
-            activeProps={{ className: 'nav-link active' }}
-            inactiveProps={{ className: 'nav-link' }}
+            label={t(item.label)}
+            side="right"
+            disabled={!navCollapsed || mobileOpen}
           >
-            <item.icon size={19} />
-            <span>{t(item.label)}</span>
-          </Link>
+            <Link
+              to={item.to}
+              aria-label={t(item.label)}
+              activeProps={{ className: 'nav-link active' }}
+              inactiveProps={{ className: 'nav-link' }}
+            >
+              <item.icon size={19} />
+              <span>{t(item.label)}</span>
+            </Link>
+          </ActionTooltip>
         ))}
       </nav>
       <div className="sidebar-bottom">
-        {user && (
+        {user && !isWallet && (
           <div className="balance-mini">
             <Link to="/wallet">
               <span className="row">
                 <Sparkles size={16} />
                 {t('Available balance')}
               </span>
-              <strong>{formatBalance(user.quota, status.data, i18n.language)}</strong>
+              <strong>
+                {formatBalance(
+                  user.quota,
+                  status.data,
+                  toIntlLocale(i18n.resolvedLanguage || i18n.language),
+                )}
+              </strong>
             </Link>
             <div className="balance-action">
               <Link to="/wallet">
@@ -145,7 +159,7 @@ export function AppShell() {
           <Button
             variant="ghost"
             aria-label={t('Quick guide')}
-            title={t('Quick guide')}
+            showTooltip={navCollapsed && !mobileOpen}
             onClick={() => setHelpOpen(true)}
           >
             <CircleHelp size={17} />
@@ -153,21 +167,26 @@ export function AppShell() {
           </Button>
           <Preferences />
         </div>
-        <Link
-          to={user ? '/account' : '/login'}
-          className="profile-link"
-          aria-label={user ? t('Profile and security') : t('Sign in to your space')}
-          title={user ? t('Profile and security') : t('Sign in to your space')}
+        <ActionTooltip
+          label={user ? t('Profile and security') : t('Sign in to your space')}
+          side="right"
+          disabled={!navCollapsed || mobileOpen}
         >
-          <span className="avatar">
-            {(user?.display_name || user?.username || 'F').slice(0, 1).toUpperCase()}
-          </span>
-          <span>
-            <strong>{user?.display_name || user?.username || t('Welcome, curious mind')}</strong>
-            <small>{user ? t('Profile and security') : t('Sign in to your space')}</small>
-          </span>
-          <Settings2 size={17} />
-        </Link>
+          <Link
+            to={user ? '/account' : '/login'}
+            className="profile-link"
+            aria-label={user ? t('Profile and security') : t('Sign in to your space')}
+          >
+            <span className="avatar">
+              {Array.from(user?.display_name || user?.username || 'F')[0]?.toUpperCase()}
+            </span>
+            <span>
+              <strong>{user?.display_name || user?.username || t('Welcome, curious mind')}</strong>
+              <small>{user ? t('Profile and security') : t('Sign in to your space')}</small>
+            </span>
+            <Settings2 size={17} />
+          </Link>
+        </ActionTooltip>
         <span className="sidebar-attribution">New API · QuantumNous</span>
       </div>
     </>
@@ -184,11 +203,13 @@ export function AppShell() {
         <div className="mobile-header">
           <Brand />
           <div className="row">
+            <AnnouncementButton />
             <CheckinButton iconOnly />
             <Button
               variant="ghost"
               className="icon-button"
               aria-label={t('Open navigation')}
+              showTooltip
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen(true)}
             >
@@ -197,13 +218,12 @@ export function AppShell() {
           </div>
         </div>
         <Modal open={mobileOpen} onClose={() => setMobileOpen(false)} title={t('Your space')}>
-          <div className="mobile-nav">{nav}</div>
+          <div className="mobile-nav">
+            {nav}
+            <FrontendEntry workspace />
+          </div>
         </Modal>
-        <main
-          id="main-content"
-          className={`workspace ${isStudio ? 'workspace-studio' : ''}`}
-          tabIndex={-1}
-        >
+        <main id="main-content" className="workspace" tabIndex={-1}>
           {!isChat && (
             <div className="frontend-entry-toolbar">
               <AnnouncementButton />
@@ -223,35 +243,32 @@ export function AppShell() {
         >
           <div className="stack help-links">
             <Link to="/chat" onClick={() => setHelpOpen(false)}>
-              <MessageCircle />
+              <span className="try-emblem try-chat" aria-hidden />
               <span>
                 <strong>{t('Ask your first question')}</strong>
                 <small>{t('Choose a model and start a conversation.')}</small>
               </span>
-              <ArrowIcon />
+              <ChevronRight size={17} aria-hidden />
             </Link>
             <Link to="/studio" onClick={() => setHelpOpen(false)}>
-              <ImagePlus />
+              <span className="try-emblem try-studio" aria-hidden />
               <span>
                 <strong>{t('Create your first image')}</strong>
                 <small>{t('Describe your idea and review the price before creating.')}</small>
               </span>
-              <ArrowIcon />
+              <ChevronRight size={17} aria-hidden />
             </Link>
             <Link to="/model-pricing" onClick={() => setHelpOpen(false)}>
-              <Boxes />
+              <span className="try-emblem try-pricing" aria-hidden />
               <span>
                 <strong>{t('Find your service plan')}</strong>
                 <small>{t('Compare models and transparent pricing.')}</small>
               </span>
-              <ArrowIcon />
+              <ChevronRight size={17} aria-hidden />
             </Link>
           </div>
         </Modal>
       </div>
     </CheckinProvider>
   )
-}
-function ArrowIcon() {
-  return <ChevronRight size={17} />
 }

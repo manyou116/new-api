@@ -7,6 +7,7 @@ import {
   CircleHelp,
   CircleX,
   Receipt,
+  Image as ImageIcon,
   RotateCcw,
   TriangleAlert,
 } from 'lucide-react'
@@ -79,78 +80,65 @@ export function RequestDetails(props: { log: UsageLog }) {
     'status' in stream &&
     stream.status === 'error',
   )
-  const tokenSummary = (
-    <>
-      {log.type === 2 &&
-        (metric.kind === 'tokens' ? (
-          <section className="request-token-section" aria-label={t('Token usage')}>
-            <dl className="request-metric-grid">
-              <div>
-                <dt>
-                  <ArrowDown size={14} aria-hidden="true" />
-                  {t('Input tokens')}
-                </dt>
-                <dd>{formatNumber(cache?.total ?? log.prompt_tokens, locale)}</dd>
-              </div>
-              <div>
-                <dt>
-                  <ArrowUp size={14} aria-hidden="true" />
-                  {t('Output tokens')}
-                </dt>
-                <dd>{formatNumber(log.completion_tokens, locale)}</dd>
-              </div>
-              <div>
-                <dt>
-                  <Database size={15} aria-hidden="true" />
-                  {t('Cache read tokens')}
-                </dt>
-                <dd>
-                  {cache?.read === undefined ? t('Not recorded') : formatNumber(cache.read, locale)}
-                </dd>
-              </div>
-              <div>
-                <dt>{t('Cache write tokens')}</dt>
-                <dd>
-                  {cache?.write === undefined
-                    ? t('Not recorded')
-                    : formatNumber(cache.write, locale)}
-                </dd>
-              </div>
-            </dl>
-            <div className="request-cache-share">
-              <span>{t('Cache status')}</span>
-              <strong>
-                {cache?.read === undefined
-                  ? t('Not recorded')
-                  : t(cache.read > 0 ? 'Cache hit' : 'Cache miss')}
-              </strong>
-            </div>
-            <div className="request-cache-share">
-              <span>
-                {t('Cache read share')}
-                <small className="cache-rate-caption">{t('Cached share of input tokens')}</small>
-              </span>
-              <strong>
-                {cache?.share === undefined
-                  ? t('Not recorded')
-                  : `${formatNumber(cache.share, locale, { maximumFractionDigits: 1 })}%`}
-              </strong>
-              {cache?.share !== undefined && (
-                <progress aria-label={t('Cache read share')} value={cache.share} max={100} />
-              )}
-            </div>
-            <p className="muted usage-filter-help">
-              {t('Cache share = reused input / total input. Missing data is not zero.')}
-            </p>
-          </section>
-        ) : (
-          <strong>
-            {metric.count === undefined
-              ? t('Image count not recorded')
-              : t('{{count}} images', { count: formatNumber(metric.count, locale) })}
-          </strong>
-        ))}
-    </>
+  const tokenSummary = log.type === 2 && metric.kind === 'tokens' && (
+    <section className="request-token-section" aria-label={t('Token usage')}>
+      <dl className="request-metric-grid">
+        <div>
+          <dt>
+            <ArrowDown size={14} aria-hidden="true" />
+            {t('Input tokens')}
+          </dt>
+          <dd>{formatNumber(cache?.total ?? log.prompt_tokens, locale)}</dd>
+        </div>
+        <div>
+          <dt>
+            <ArrowUp size={14} aria-hidden="true" />
+            {t('Output tokens')}
+          </dt>
+          <dd>{formatNumber(log.completion_tokens, locale)}</dd>
+        </div>
+        <div>
+          <dt>
+            <Database size={15} aria-hidden="true" />
+            {t('Cache read tokens')}
+          </dt>
+          <dd>
+            {cache?.read === undefined ? t('Not recorded') : formatNumber(cache.read, locale)}
+          </dd>
+        </div>
+        <div>
+          <dt>{t('Cache write tokens')}</dt>
+          <dd>
+            {cache?.write === undefined ? t('Not recorded') : formatNumber(cache.write, locale)}
+          </dd>
+        </div>
+      </dl>
+      <div className="request-cache-share">
+        <span>{t('Cache status')}</span>
+        <strong>
+          {cache?.read === undefined
+            ? t('Not recorded')
+            : t(cache.read > 0 ? 'Cache hit' : 'Cache miss')}
+        </strong>
+      </div>
+      <div className="request-cache-share">
+        <span>
+          {t('Cache read share')}
+          <small className="cache-rate-caption">{t('Cached share of input tokens')}</small>
+        </span>
+        <strong>
+          {cache?.share === undefined
+            ? t('Not recorded')
+            : `${formatNumber(cache.share, locale, { maximumFractionDigits: 1 })}%`}
+        </strong>
+        {cache?.share !== undefined && (
+          <progress aria-label={t('Cache read share')} value={cache.share} max={100} />
+        )}
+      </div>
+      <p className="muted usage-filter-help">
+        {t('Cache share = reused input / total input. Missing data is not zero.')}
+      </p>
+    </section>
   )
   return (
     <div className="request-details">
@@ -160,8 +148,18 @@ export function RequestDetails(props: { log: UsageLog }) {
           <div className="usage-record-tags">
             <RequestStatus log={log} />
             <Badge>{log.group}</Badge>
+            {log.is_stream && <Badge>{t('Streaming')}</Badge>}
+            {log.type === 2 && metric.kind === 'images' && (
+              <Badge>
+                <ImageIcon size={13} aria-hidden />
+                {metric.count === undefined
+                  ? t('Image count not recorded')
+                  : t(metric.count === 1 ? '{{count}} image' : '{{count}} images', {
+                      count: formatNumber(metric.count, locale),
+                    })}
+              </Badge>
+            )}
             <span>{formatDate(log.created_at, locale)}</span>
-            {log.is_stream && <span>{t('Streaming')}</span>}
           </div>
         </div>
       </header>
@@ -242,7 +240,7 @@ export function RequestDetails(props: { log: UsageLog }) {
       {log.type === 2 && tiered && (
         <BillingDetails other={log.other} amount={amount} siteStatus={site.data} />
       )}
-      {tiered && metric.kind === 'tokens' ? (
+      {tiered && tokenSummary ? (
         <details className="request-billing-disclosure">
           <summary>{t('Token usage')}</summary>
           {tokenSummary}
@@ -272,7 +270,9 @@ export function RequestDetails(props: { log: UsageLog }) {
             <dt>{t('Request ID')}</dt>
             <dd className="request-detail-id">
               <code>{log.request_id || '—'}</code>
-              {log.request_id && <CopyButton value={log.request_id} label={t('Copy request ID')} />}
+              {log.request_id && (
+                <CopyButton iconOnly value={log.request_id} label={t('Copy request ID')} />
+              )}
             </dd>
           </div>
         </dl>

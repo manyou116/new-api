@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { AppShell } from '@/components/shell'
 import { PublicLayout } from '@/components/public-layout'
 import type { QueryClient } from '@tanstack/react-query'
+import { CardCircuit } from '@/components/card-circuit'
 import { LoadingState } from '@/components/ui'
 import { useSession } from '@/lib/session'
 import { requireAuthentication, requireGuest, requirePricingAccess } from '@/lib/route-guards'
@@ -83,7 +84,11 @@ function ModelDiscovery() {
 function NotFound() {
   const { t } = useTranslation()
   return (
-    <div className="state">
+    <div className="state route-missing">
+      <div className="missing-sign" aria-hidden>
+        <CardCircuit />
+        404
+      </div>
       <h1>{t('A little off the beaten path.')}</h1>
       <p>{t('This page could not be found.')}</p>
       <Link to="/" className="button button-primary">

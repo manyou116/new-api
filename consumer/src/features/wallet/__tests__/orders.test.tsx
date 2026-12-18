@@ -131,6 +131,78 @@ it('applies a valid historical custom range, including its last day', async () =
   expect(screen.getByRole('button', { name: 'Custom' })).toHaveAttribute('aria-pressed', 'true')
 })
 
+it('selects calendar days across months and discards unapplied edits', async () => {
+  vi.setSystemTime(new Date(2026, 10, 20, 15))
+  const fetcher = vi.fn(async (_path: string) =>
+    Response.json({ success: true, data: { items: [], total: 0 } }),
+  )
+  await setup(fetcher)
+  const user = userEvent.setup()
+  const custom = await screen.findByRole('button', { name: 'Custom' })
+  await user.click(custom)
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.getByRole('button', { name: /November 21st, 2026/ })).toBeDisabled()
+  await user.click(dialog.getByRole('button', { name: /November 2nd, 2026/ }))
+  expect(dialog.getByLabelText('Until')).toHaveValue('')
+  await user.click(dialog.getByRole('button', { name: 'Previous month' }))
+  await user.click(dialog.getByRole('button', { name: /October 30th, 2026/ }))
+  expect(dialog.getByLabelText('From')).toHaveValue('2026-10-30')
+  expect(dialog.getByLabelText('Until')).toHaveValue('2026-11-02')
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  await user.click(dialog.getByRole('button', { name: 'Apply filters' }))
+  await waitFor(() => {
+    const params = new URL(fetcher.mock.lastCall![0], 'https://example.com').searchParams
+    expect(params.get('start_timestamp')).toBe(String(+new Date(2026, 9, 30) / 1000))
+    expect(params.get('end_timestamp')).toBe(String(+new Date(2026, 10, 3) / 1000))
+  })
+  await user.click(custom)
+  await user.click(screen.getByRole('button', { name: /November 8th, 2026/ }))
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(custom).toHaveFocus())
+  await user.click(custom)
+  expect(screen.getByLabelText('From')).toHaveValue('2026-10-30')
+  expect(screen.getByLabelText('Until')).toHaveValue('2026-11-02')
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
+it('rejects impossible, future and oversized manual ranges and supports a one-day selection', async () => {
+  vi.setSystemTime(new Date(2026, 10, 20, 15))
+  const fetcher = vi.fn(async (_path: string) =>
+    Response.json({ success: true, data: { items: [], total: 0 } }),
+  )
+  await setup(fetcher)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Custom' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  const apply = dialog.getByRole('button', { name: 'Apply filters' })
+  for (const [from, until] of [
+    ['2026-02-31', '2026-03-05'],
+    ['2025-10-01', '2026-11-02'],
+    ['2026-11-01', '2026-11-21'],
+  ]) {
+    fireEvent.change(dialog.getByLabelText('From'), { target: { value: from } })
+    fireEvent.change(dialog.getByLabelText('Until'), { target: { value: until } })
+    await user.click(apply)
+    expect(dialog.getByRole('alert')).toBeVisible()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  }
+  // A phone keypad can enter eight digits without hyphens.
+  fireEvent.change(dialog.getByLabelText('Until'), { target: { value: '20261112' } })
+  expect(dialog.getByLabelText('Until')).toHaveValue('2026-11-12')
+  const day = dialog.getByRole('button', { name: /November 9th, 2026/ })
+  await user.click(day)
+  await user.click(day)
+  expect(dialog.getByLabelText('From')).toHaveValue('2026-11-09')
+  expect(dialog.getByLabelText('Until')).toHaveValue('2026-11-09')
+  await user.click(apply)
+  await waitFor(() => {
+    const params = new URL(fetcher.mock.lastCall![0], 'https://example.com').searchParams
+    expect(params.get('start_timestamp')).toBe(String(+new Date(2026, 10, 9) / 1000))
+    expect(params.get('end_timestamp')).toBe(String(+new Date(2026, 10, 10) / 1000))
+  })
+})
+
 it('retains visible orders during page loading and removes them when the search changes', async () => {
   let resolvePage!: (value: Response) => void
   const deferredPage = new Promise<Response>((resolve) => {
@@ -206,8 +278,25 @@ it('shows only completed payments from the server and explains an empty payment 
   expect(screen.getByText('Only completed payments are shown.')).toBeVisible()
   expect(screen.getByText('1–1 of 1')).toBeVisible()
   const user = userEvent.setup()
-  await user.type(screen.getByRole('searchbox', { name: 'Search orders' }), 'missing')
+  expect(screen.getByText('Alipay')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Copy order number' }))
+  expect(await navigator.clipboard.readText()).toBe('completed-order')
+  expect(screen.getByRole('button', { name: 'Copied' })).toBeVisible()
+  const search = screen.getByRole('searchbox', { name: 'Search orders' })
+  await user.type(search, 'missing')
   await user.click(screen.getByRole('button', { name: 'Search' }))
   expect(await screen.findByText('No matching payments')).toBeVisible()
   expect(screen.queryByText('completed-order')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Clear search' }))
+  expect(await screen.findByText('completed-order')).toBeVisible()
+  expect(search).toHaveFocus()
+  expect(search).toHaveValue('')
+})
+
+it('keeps the range and search available without a pager when there are no orders', async () => {
+  await setup(async () => Response.json({ success: true, data: { items: [], total: 0 } }))
+  expect(await screen.findByText('No payment records yet')).toBeVisible()
+  expect(screen.getByRole('searchbox', { name: 'Search orders' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Last 30 days' })).toBeEnabled()
+  expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument()
 })

@@ -6,7 +6,7 @@ import { ArrowRight, Check, MessageCircle, KeyRound, ImagePlus } from 'lucide-re
 import { useCatalog, type PricingModel } from '@/lib/catalog'
 import { useSession } from '@/lib/session'
 import { request } from '@/lib/api'
-import { Button, Badge, CopyButton } from '@/components/ui'
+import { Button, Badge } from '@/components/ui'
 import { ServiceGroupOptions } from '@/components/service-group-options'
 import { ModelPrice } from '@/components/model-price'
 import { ModelPriceSummary } from '@/components/model-price-list'
@@ -55,7 +55,11 @@ export function ModelDetails(props: {
   })
   const selected = groups.find((group) => group.id === catalog.group)
   const metrics = useModelMetrics(props.model.model_name)
-  const vendor = catalog.vendors.find((vendor) => vendor.id === props.model.vendor_id)
+  const tags = (props.model.tags || '')
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter(Boolean)
+  const description = props.model.description?.trim()
   let accessStatus = (
     <strong>
       {t(selected?.allowed ? 'Available in this group' : 'Not available in this group')}
@@ -116,19 +120,18 @@ export function ModelDetails(props: {
       <div key={view} className="model-details-scroll">
         {view === 'overview' && (
           <div className="model-overview">
-            <div className="model-details-intro">
-              <div className="row model-tags">
-                {vendor && <Badge>{vendor.name}</Badge>}
-                {(props.model.tags || '')
-                  .split(',')
-                  .map((tag) => tag.trim())
-                  .filter(Boolean)
-                  .map((tag) => (
-                    <Badge key={tag}>{tag}</Badge>
-                  ))}
+            {(description || tags.length > 0) && (
+              <div className="model-details-intro">
+                {tags.length > 0 && (
+                  <div className="row model-tags">
+                    {tags.map((tag) => (
+                      <Badge key={tag}>{tag}</Badge>
+                    ))}
+                  </div>
+                )}
+                {description && <p>{description}</p>}
               </div>
-              <p>{props.model.description || t('No model description has been provided.')}</p>
-            </div>
+            )}
             <div className="model-overview-summary">
               <section className="model-overview-pricing" aria-label={t('Current prices')}>
                 <div className="model-section-heading">
@@ -187,10 +190,6 @@ export function ModelDetails(props: {
             </p>
             <details className="model-endpoints">
               <summary>{t('Model information and API endpoints')}</summary>
-              <div className="row">
-                <code>{props.model.model_name}</code>
-                <CopyButton value={props.model.model_name} label={t('Copy model name')} />
-              </div>
               {props.model.supported_endpoint_types?.length ? (
                 <dl className="details-list">
                   {props.model.supported_endpoint_types.map((endpoint) => (

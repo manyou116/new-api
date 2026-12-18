@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
+import { ChevronDown, Layers, SlidersHorizontal } from 'lucide-react'
 import ipaddr from 'ipaddr.js'
 import { useTranslation } from 'react-i18next'
 import { KeyModelsDialog } from './KeyModelsDialog'
@@ -121,12 +122,13 @@ export function KeyEditor(props: {
   }
   return (
     <Modal
+      className="key-setup-dialog"
       open
       onClose={props.onClose}
       title={t(props.existing ? 'Edit API key' : 'Create an API key')}
       description={t('Start with a name and a service group. You can adjust the rest anytime.')}
     >
-      <form className="stack" onSubmit={submit}>
+      <form className="stack key-editor" onSubmit={submit}>
         <Field label={t('Key name')}>
           <Input
             required
@@ -135,7 +137,7 @@ export function KeyEditor(props: {
             placeholder={t('My favorite app')}
           />
         </Field>
-        <div className="stack">
+        <div className="stack key-group">
           <SearchSelect
             value={catalog.group}
             onValueChange={(value) => {
@@ -153,7 +155,8 @@ export function KeyEditor(props: {
           <p className="field-hint">
             {t('Model access and pricing come directly from your selected group.')}
           </p>
-          <Button variant="secondary" onClick={() => setShowPrices(true)}>
+          <Button variant="ghost" onClick={() => setShowPrices(true)}>
+            <Layers aria-hidden size={15} />
             {t('View supported models and prices')}
           </Button>
         </div>
@@ -200,8 +203,12 @@ export function KeyEditor(props: {
           <Checkbox checked={unlimited} onCheckedChange={setUnlimited} />
           {t('No separate key limit')}
         </label>
-        <details>
-          <summary>{t('Advanced settings')}</summary>
+        <details className="key-options">
+          <summary>
+            <SlidersHorizontal aria-hidden size={16} />
+            {t('Advanced settings')}
+            <ChevronDown aria-hidden size={16} />
+          </summary>
           <div className="stack">
             <KeyExpiration
               value={expiry}
@@ -241,6 +248,7 @@ export function KeyEditor(props: {
         )}
         {save.error && <ErrorState error={save.error} />}
         <div className="dialog-actions">
+          <span className="field-hint">{t('Spending is enforced by the server.')}</span>
           <Button variant="secondary" onClick={props.onClose} disabled={save.isPending}>
             {t('Cancel')}
           </Button>
@@ -252,7 +260,6 @@ export function KeyEditor(props: {
             {t('Save key')}
           </Button>
         </div>
-        <p className="muted">{t('Spending is enforced by the server.')}</p>
       </form>
       {showPrices && (
         <KeyModelsDialog

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="rim" x2=".52" y2="1">
+      <stop stop-color="#e6ceb2"/><stop offset=".46" stop-color="#edd4a8"/><stop offset="1" stop-color="#c79968"/>
+    </linearGradient>
+    <linearGradient id="sand" x1=".14" x2=".7" y2="1">
+      <stop stop-color="#fff2d5"/><stop offset=".55" stop-color="#f7dcae"/><stop offset="1" stop-color="#e6b883"/>
+    </linearGradient>
+    <linearGradient id="sky" x2=".3" y2="1">
+      <stop stop-color="#ed9470"/><stop offset="1" stop-color="#ffe7b3"/>
+    </linearGradient>
+    <linearGradient id="forest" x1=".2" x2=".6" y2="1">
+      <stop stop-color="#589185"/><stop offset="1" stop-color="#275452"/>
+    </linearGradient>
+    <clipPath id="window"><rect width="32" height="27" x="16" y="16" rx="3"/></clipPath>
+  </defs>
+  <rect x="1.5" y="2" width="61" height="61" rx="18" fill="url(#rim)"/>
+  <rect x="2" y="1.5" width="60" height="59" rx="17" fill="url(#sand)" stroke="url(#rim)"/>
+  <rect x="3" y="2.5" width="58" height="57" rx="16" stroke="#fff" opacity=".55"/>
+  <g transform="rotate(-9 32 32)">
+    <rect x="11.5" y="17" width="41" height="38" rx="6" fill="#835233" opacity=".24"/>
+    <rect x="11.5" y="14" width="41" height="38" rx="6" fill="#c4936a" stroke="#c4936a"/>
+    <rect x="11.5" y="12" width="41" height="38" rx="6" fill="#fffae9" stroke="#fffef8"/>
+    <g clip-path="url(#window)">
+      <rect width="32" height="27" x="16" y="16" fill="url(#sky)"/>
+      <circle cx="39" cy="24" r="4.5" fill="#fff4cf"/>
+      <path d="m12 37 11-10q1-1 2 0l13 12 11-8v17H10Z" fill="#ad5b37"/>
+      <path d="m23 27q1-1 2 0l13 12-4 3Z" fill="#d27650"/>
+      <path d="m13 39 7-5 5 3 11-6q2-1 4 0l10 6v9H13Z" fill="url(#forest)"/>
+      <path d="M10 39q12-3 22 0t22-1v7H10Z" fill="#274b47"/>
+    </g>
+  </g>
+  <path d="M49 6c1.2 6 2 7 8 8-6 1.2-6.8 2-8 8-1.2-6-2-6.8-8-8 6-1 6.8-2 8-8Z" fill="#fffce5" stroke="#d5a670" stroke-width=".8"/>
+</svg>

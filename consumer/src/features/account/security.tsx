@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next'
 import {
   Badge,
   Button,
-  Card,
   CopyButton,
   ErrorState,
   Field,
@@ -17,6 +16,7 @@ import { jsonBody, request } from '@/lib/api'
 import { registerPasskey } from '@/lib/passkey'
 import { useSession } from '@/lib/session'
 import { SecurityDialog, type SecurityAction } from '@/features/auth/security-dialog'
+import { AccountSection } from './AccountSection'
 
 interface TwoFASetup {
   secret: string
@@ -87,12 +87,15 @@ export function AccountSecurity() {
     )
   return (
     <>
-      <Card className="stack">
-        <div className="row">
-          <ShieldCheck size={22} aria-hidden="true" />
-          <h2>{t('Two-step verification')}</h2>
-          <Badge>{factors.data.twoFA.enabled ? t('Enabled') : t('Not enabled')}</Badge>
-        </div>
+      <AccountSection
+        icon={ShieldCheck}
+        title={t('Two-step verification')}
+        status={
+          <Badge data-enabled={factors.data.twoFA.enabled}>
+            {factors.data.twoFA.enabled ? t('Enabled') : t('Not enabled')}
+          </Badge>
+        }
+      >
         <p className="muted">
           {t('Add a second layer of protection with your authenticator app.')}
         </p>
@@ -165,13 +168,16 @@ export function AccountSecurity() {
             {t('Set up authenticator')}
           </Button>
         )}
-      </Card>
-      <Card className="stack">
-        <div className="row">
-          <Fingerprint size={22} aria-hidden="true" />
-          <h2>{t('Passkey')}</h2>
-          <Badge>{factors.data.passkey.enabled ? t('Enabled') : t('Not enabled')}</Badge>
-        </div>
+      </AccountSection>
+      <AccountSection
+        icon={Fingerprint}
+        title={t('Passkey')}
+        status={
+          <Badge data-enabled={factors.data.passkey.enabled}>
+            {factors.data.passkey.enabled ? t('Enabled') : t('Not enabled')}
+          </Badge>
+        }
+      >
         <p className="muted">{t('Sign in with your fingerprint, face, or device screen lock.')}</p>
         {factors.data.passkey.enabled ? (
           <Button
@@ -209,7 +215,7 @@ export function AccountSecurity() {
             {t('Create a Passkey')}
           </Button>
         )}
-      </Card>
+      </AccountSection>
       <Modal
         open={Boolean(setup)}
         onClose={() => {

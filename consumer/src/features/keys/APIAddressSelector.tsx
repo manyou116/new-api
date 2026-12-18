@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CardCircuit } from '@/components/card-circuit'
 import { SearchSelect } from '@/components/search-select'
 import { CopyButton } from '@/components/ui'
 import { readPreference, savePreference } from '@/lib/preferences'
@@ -50,6 +51,7 @@ export function APIAddressSelector(props: { inline?: boolean; disabled?: boolean
   const { site, addresses, address, selectAddress } = useAPIAddress()
   return (
     <div className={props.inline ? 'api-address-bar' : 'stack'}>
+      {props.inline && <CardCircuit />}
       <SearchSelect
         label={t('API address')}
         value={address?.url || ''}

@@ -3,13 +3,13 @@ import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
 import en from './locales/en.json'
 import zh from './locales/zh.json'
-import { languages, toSupportedLanguage } from './languages'
+import { defaultLanguage, languages, toSupportedLanguage } from './languages'
 
 const languageDetector = new LanguageDetector()
 languageDetector.addDetector({
   name: 'deploymentDefault',
   lookup() {
-    return toSupportedLanguage(process.env.PUBLIC_DEFAULT_LANGUAGE) || 'zh'
+    return defaultLanguage
   },
 })
 languageDetector.addDetector({
@@ -61,15 +61,15 @@ void i18n
     nsSeparator: false,
     interpolation: { escapeValue: false },
     detection: {
-      order: ['localStorage', 'legacyPreference', 'deploymentDefault', 'navigator'],
+      order: ['localStorage', 'legacyPreference', 'deploymentDefault'],
       lookupLocalStorage: 'new-api-consumer:language',
       caches: ['localStorage'],
       convertDetectedLanguage: (language) => toSupportedLanguage(language) || language,
     },
   })
   .then(() => {
-    document.documentElement.lang =
-      i18n.resolvedLanguage === 'zh' ? 'zh-CN' : i18n.resolvedLanguage || 'en'
+    const language = i18n.resolvedLanguage || defaultLanguage
+    document.documentElement.lang = language === 'zh' ? 'zh-CN' : language
   })
 i18n.on('languageChanged', (lang) => {
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang

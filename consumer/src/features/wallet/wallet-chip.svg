@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 410 164">
+  <defs>
+    <linearGradient id="slab" x1="0%" y1="0%" x2="90%" y2="70%">
+      <stop stop-color="#ffecbf"/><stop offset=".27" stop-color="#f2c49b"/><stop offset=".52" stop-color="#ffd6b2"/><stop offset="1" stop-color="#dd956b"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0%" y1="0%" x2="100%" y2="30%">
+      <stop stop-color="#77879a"/><stop offset=".38" stop-color="#525f73"/><stop offset=".75" stop-color="#444d5f"/><stop offset="1" stop-color="#263344"/>
+    </linearGradient>
+    <linearGradient id="bevel">
+      <stop stop-color="#d68e62"/><stop offset=".43" stop-color="#8b4e39"/><stop offset=".495" stop-color="#e59878"/><stop offset=".53" stop-color="#ffdbb3"/><stop offset=".91" stop-color="#e19270"/><stop offset="1" stop-color="#ffe1bd"/>
+    </linearGradient>
+    <linearGradient id="veil">
+      <stop stop-color="#ffddbb" stop-opacity="0"/><stop offset=".4" stop-color="#ffddbb" stop-opacity=".9"/><stop offset="1" stop-color="#ffddbb" stop-opacity=".2"/>
+    </linearGradient>
+    <pattern id="dotgrid" patternUnits="userSpaceOnUse" width="15" height="15" patternTransform="matrix(1 .5 -1 .5 0 0)">
+      <circle cx="3" cy="3" r="1.15" fill="#f7e5c9" opacity=".48"/>
+    </pattern>
+    <pattern id="engrave" patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(32)">
+      <path d="M0 0V3" stroke="#fff2da" stroke-width=".65" opacity=".58"/>
+    </pattern>
+    <path id="plate" d="M-68-5-11-34Q0-39 11-34L68-5Q78 0 68 5L11 34Q0 39-11 34L-68 5Q-78 0-68-5Z"/>
+    <path id="rim" d="M-73 0V6Q-73 9-68 11L-11 40Q0 45 11 40L68 11Q73 9 73 6V0L10 32H-10Z"/>
+    <g id="shadowplate">
+      <use href="#rim" fill="#1d2838" stroke="#a4b0bc" stroke-width=".55"/>
+      <use href="#plate" fill="url(#metal)" stroke="#c2ccd8" stroke-width=".7"/>
+      <use href="#plate" fill="url(#engrave)" opacity=".21"/>
+    </g>
+  </defs>
+    <path fill="url(#dotgrid)" opacity=".4" d="m82 0 328 0v147H115l65-33-98-49z"/>
+          <g fill="none" stroke="url(#veil)" stroke-width=".92" opacity=".75">
+            <path d="M-12 128h118l77-39h142l85-42M-6 148h109l92-47h128l87 44M0 120h89l55-28 M56 0l130 66h133l84-43M137 0l87 44h97l89-46"/>
+            <path d="M90 0l89 45h-33l-43-22H4M114 0l89 45h116l90-46M14 41h87l67 34M178 165l49-25h61l48 24M268 166l-71-36H159l-52 26H31M344 101l41 21h25M350 87h60M325 73h85"/>
+          </g>
+          <g fill="#ffd8aa" opacity=".7"><circle cx="144" cy="92" r="2.8"/><circle cx="145" cy="45" r="2.5"/><circle cx="350" cy="87" r="2.6"/><circle cx="344" cy="101" r="2.8"/><circle cx="159" cy="130" r="2.5"/><circle cx="385" cy="122" r="2"/></g>
+          <g transform="translate(259 103)">
+            <use href="#plate" y="10" fill="#101a2d" opacity=".33"/>
+            <use href="#shadowplate"/>
+            <use href="#shadowplate" y="-17"/>
+            <use href="#shadowplate" y="-34"/>
+            <g transform="translate(0 -51)">
+              <use href="#rim" fill="url(#bevel)"/>
+              <use href="#plate" fill="url(#slab)" stroke="#ffe7c2" stroke-width="1"/>
+              <use href="#plate" fill="url(#engrave)"/>
+              <use href="#plate" fill="none" stroke="#9d5d4169" stroke-width="1" transform="scale(.9)"/>
+              <path id="chiplogo" d="m-22-7 22-7 22 7V7L0 14-22 7zm0 0 22 7 22-7M0 0v14" stroke="#a86042" stroke-width="2.4" stroke-linejoin="round" fill="none"/>
+              <use href="#chiplogo" transform="translate(0 -1)" stroke="#fff3d0" opacity=".76"/>
+            </g>
+          </g>
+  </svg>

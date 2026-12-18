@@ -1,6 +1,37 @@
+.model-price:has(> .quote-form) {
+  container: quote / inline-size;
+}
+.quote-form {
+  display: grid;
+  align-items: end;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.quote-form .input {
+  font-variant-numeric: tabular-nums;
+}
+@container quote (max-width: 520px) {
+  .quote-form {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .quote-form > .field:last-of-type:nth-child(odd),
+  .quote-form > .button {
+    grid-column: 1/-1;
+  }
+}
+@container quote (max-width: 265px) {
+  .quote-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .model-price > .quote-status {
   display: block;
   min-height: 20px;
+}
+.model-price > .quote-status:empty {
+  display: none;
 }
 .model-price[aria-busy='true']:not(:has(.quote-result)) {
   min-height: 160px;

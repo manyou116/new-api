@@ -28,7 +28,11 @@ export function TaskCard(props: {
   if (props.task.status === 'FAILURE') label = t('Failed')
   const available = image?.url && image.asset_status !== 'expired' && !imageFailed
   return (
-    <article className="studio-task-card">
+    <article
+      className="studio-task-card"
+      data-status={props.task.status}
+      data-selected={props.selected || undefined}
+    >
       <div className="studio-task-image">
         {available ? (
           <img
@@ -76,9 +80,9 @@ export function TaskCard(props: {
         </Button>
       </div>
       <div className="studio-task-caption">
-        <p>{content.request.prompt || t('Untitled creation')}</p>
+        <p title={content.request.prompt}>{content.request.prompt || t('Untitled creation')}</p>
         <div className="row muted">
-          <span>{content.request.model}</span>
+          <span title={content.request.model}>{content.request.model}</span>
           <span>
             {formatQuota(props.task.quota, status.data, toIntlLocale(i18n.resolvedLanguage))}
           </span>

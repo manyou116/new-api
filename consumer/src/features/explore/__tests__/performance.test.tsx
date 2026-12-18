@@ -290,10 +290,8 @@ it('updates summary and comparison duration units when the interface language ch
       />
     </I18nextProvider>,
   )
-  expect(screen.getByText('1.5 sec')).toBeVisible()
-  expect(screen.getByText('1.5 min')).toBeVisible()
+  const durations = () => screen.getAllByRole('definition').map((entry) => entry.textContent)
+  expect(durations()).toEqual(['—', '—', '1.5 sec', '1.5 min'])
   await act(() => language.changeLanguage('zh'))
-  expect(screen.getByText('1.5秒')).toBeVisible()
-  expect(screen.getByText('1.5分钟')).toBeVisible()
-  expect(screen.queryByText('1.5 sec')).not.toBeInTheDocument()
+  expect(durations()).toEqual(['—', '—', '1.5秒', '1.5分钟'])
 })

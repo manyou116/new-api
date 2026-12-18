@@ -1,7 +1,8 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useMemo, useState } from 'react'
-import { CalendarDays, RefreshCw, SlidersHorizontal } from 'lucide-react'
+import { CalendarDays, RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { CardCircuit } from '@/components/card-circuit'
 import {
   Badge,
   Button,
@@ -22,7 +23,6 @@ import { useSession } from '@/lib/session'
 import { useStatus } from '@/lib/status'
 import { toIntlLocale } from '@/i18n/languages'
 import { dailyUsage, type UsagePoint, usageMetric, usageCache } from './chart'
-import '../wallet/wallet.css'
 import { Pagination } from '@/components/pagination'
 import { SearchSelect } from '@/components/search-select'
 import { DateTimePicker } from '@/components/date-time-picker'
@@ -146,6 +146,17 @@ export default function UsagePage(props: {
     () => dailyUsage(history.data || [], start, end),
     [start, end, history.data],
   )
+  // The dashboard series is account-wide. Only show it next to a matching total.
+  const showTrend =
+    site.data?.enable_data_export &&
+    !!history.data?.length &&
+    !history.isError &&
+    !filters.tokenID &&
+    !filters.token &&
+    !filters.model &&
+    !filters.group &&
+    daily.length > 1 &&
+    daily.length <= 14
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const dateFormat = new Intl.DateTimeFormat(locale, {
     month: 'short',
@@ -185,6 +196,26 @@ export default function UsagePage(props: {
     },
     { label: 'Request ID', value: filters.requestID },
   ].filter((filter) => filter.value)
+  function resetFilters() {
+    const empty = {
+      model: '',
+      group: '',
+      token: '',
+      tokenID: undefined,
+      requestID: '',
+      type: '0',
+      from: '',
+      until: '',
+    }
+    setDraft(empty)
+    setFilters(empty)
+    setDays(7)
+    setLinkedStart(undefined)
+    setPage(1)
+    setValidation('')
+    setNow(Math.floor(Date.now() / 1000))
+  }
+
   const pageCache = (logs.data?.items || [])
     .filter((log) => log.type === 2 && usageMetric(log).kind === 'tokens')
     .flatMap((log) => {
@@ -330,28 +361,7 @@ export default function UsagePage(props: {
                   {t('More filters')}
                   {secondaryFilters.length > 0 && <Badge>{secondaryFilters.length}</Badge>}
                 </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    const empty = {
-                      model: '',
-                      group: '',
-                      token: '',
-                      tokenID: undefined,
-                      requestID: '',
-                      type: '0',
-                      from: '',
-                      until: '',
-                    }
-                    setDraft(empty)
-                    setFilters(empty)
-                    setDays(7)
-                    setLinkedStart(undefined)
-                    setPage(1)
-                    setValidation('')
-                    setNow(Math.floor(Date.now() / 1000))
-                  }}
-                >
+                <Button variant="ghost" onClick={resetFilters}>
                   {t('Reset filters')}
                 </Button>
               </div>
@@ -433,7 +443,7 @@ export default function UsagePage(props: {
           )}
         </div>
       )}
-      <div
+      <Card
         className="usage-spending-summary"
         data-testid="usage-summary"
         role="region"
@@ -453,11 +463,10 @@ export default function UsagePage(props: {
             {dateFormat.format(start * 1000)} — {dateFormat.format(end * 1000)}
           </span>
         </div>
-      </div>
+        {showTrend ? <SpendingChart daily={daily} compact /> : <CardCircuit />}
+      </Card>
       {stats.error && <ErrorState error={stats.error} retry={() => void stats.refetch()} />}
-      <h2 className="sr-only" id="usage-records">
-        {t('Request history')}
-      </h2>
+      <h2 id="usage-records">{t('Request history')}</h2>
       <div className="query-status" role="status" hidden={!logs.isPlaceholderData}>
         {logs.isPlaceholderData
           ? t('Loading the selected page. Previous records remain visible.')
@@ -466,14 +475,27 @@ export default function UsagePage(props: {
 
       {logs.isPending && <LoadingState />}
       {logs.error && <ErrorState error={logs.error} retry={() => void logs.refetch()} />}
-      {logs.data?.items.length === 0 && (
-        <EmptyState
-          title={t('No usage in this period')}
-          description={t(
-            'Start a conversation or create an image, then your usage will appear here.',
-          )}
-        />
-      )}
+      {!logs.error &&
+        logs.data?.items.length === 0 &&
+        (secondaryFilters.length ? (
+          <EmptyState
+            icon={SearchX}
+            title={t('No requests match these filters')}
+            action={
+              <Button variant="secondary" onClick={resetFilters}>
+                {t('Clear filters')}
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            illustration
+            title={t('No usage in this period')}
+            description={t(
+              'Start a conversation or create an image, then your usage will appear here.',
+            )}
+          />
+        ))}
       {!!logs.data?.items.length && (
         <Card className="usage-records-card">
           <UsageRecords
@@ -485,7 +507,7 @@ export default function UsagePage(props: {
           />
         </Card>
       )}
-      {logs.data && (
+      {logs.data && (logs.data.total > 0 || page > 1) && (
         <Pagination
           page={page}
           pageSize={pageSize}

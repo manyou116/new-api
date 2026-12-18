@@ -619,7 +619,13 @@ it.each([false, true])(
     await screen.findByRole('heading', { name: 'Models and pricing' })
     expect(screen.getByRole('banner', { name: 'Main navigation' })).toBeVisible()
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
-    for (const name of ['Wallet', 'Orders', 'Profile and security', 'Usage', 'API keys'])
+    for (const name of [
+      'My wallet',
+      'Payment records',
+      'Profile and security',
+      'Usage',
+      'API keys',
+    ])
       expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: signedIn ? 'Open workspace' : 'Sign in' }),

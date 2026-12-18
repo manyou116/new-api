@@ -1,12 +1,12 @@
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui'
-import { formatBalance, formatNumber, formatQuota } from '@/lib/format'
+import { formatNumber, formatQuota } from '@/lib/format'
 import { useStatus } from '@/lib/status'
 import { toIntlLocale } from '@/i18n/languages'
 import type { DailyUsage } from './chart'
 
-export function SpendingChart(props: { daily: DailyUsage[] }) {
+export function SpendingChart(props: { daily: DailyUsage[]; compact?: boolean }) {
   const { t, i18n } = useTranslation()
   const site = useStatus()
   const detailID = useId()
@@ -15,6 +15,8 @@ export function SpendingChart(props: { daily: DailyUsage[] }) {
   const selected = props.daily.find((day) => day.date === selectedDate) || props.daily.at(-1)
   const peak = Math.max(0, ...props.daily.map((day) => day.quota))
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const lastDay = props.daily.length - 1
+  const labelInterval = Math.max(1, Math.ceil(lastDay / 5))
   const dateFormat = new Intl.DateTimeFormat(locale, {
     month: 'short',
     day: 'numeric',
@@ -24,27 +26,37 @@ export function SpendingChart(props: { daily: DailyUsage[] }) {
   const dayFormat = new Intl.DateTimeFormat(locale, { day: 'numeric' })
   if (!selected) return null
   return (
-    <div className="spending-chart">
-      <p className="muted">{t('Hover, focus or tap a day to inspect spending.')}</p>
+    <div className={props.compact ? 'spending-chart spending-chart-compact' : 'spending-chart'}>
+      {!props.compact && (
+        <p className="muted">{t('Hover, focus or tap a day to inspect spending.')}</p>
+      )}
       <div
         className="spending-plot"
         role="group"
         aria-label={t('Daily spending chart')}
-        onKeyDown={() => {
+        onKeyDown={(event) => {
           keyboardNavigation.current = true
-        }}
-        onPointerMove={() => {
-          keyboardNavigation.current = false
+          if (event.altKey || event.metaKey || event.ctrlKey) return
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+          const days = Array.from(event.currentTarget.querySelectorAll('button'))
+          const current = days.findIndex((button) => button === event.target)
+          if (current < 0) return
+          event.preventDefault()
+          if (event.key === 'Home') days[0]?.focus()
+          else if (event.key === 'End') days.at(-1)?.focus()
+          else days[current + (event.key === 'ArrowRight' ? 1 : -1)]?.focus()
         }}
       >
-        <div className="spending-axis" aria-label={t('Cost')}>
-          {[1, 0.5, 0].map((ratio) => (
-            <span key={ratio}>{formatBalance(peak * ratio, site.data, locale)}</span>
-          ))}
-        </div>
+        {!props.compact && (
+          <div className="spending-axis" aria-label={t('Cost')}>
+            {[1, 0.5, 0].map((ratio) => (
+              <span key={ratio}>{formatQuota(peak * ratio, site.data, locale)}</span>
+            ))}
+          </div>
+        )}
         <div
           className="spending-bars"
-          style={{ minWidth: `${Math.max(260, props.daily.length * 16)}px` }}
+          style={props.compact ? undefined : { minWidth: `${props.daily.length * 20}px` }}
         >
           {props.daily.map((day, index) => (
             <Button
@@ -52,10 +64,16 @@ export function SpendingChart(props: { daily: DailyUsage[] }) {
               className="spending-day"
               key={day.date}
               aria-label={`${dateFormat.format(day.date * 1000)}: ${formatQuota(day.quota, site.data, locale)}`}
+              tabIndex={selected.date === day.date ? 0 : -1}
               aria-pressed={selected.date === day.date}
               aria-describedby={detailID}
               onMouseEnter={() => {
                 if (!keyboardNavigation.current) setSelectedDate(day.date)
+              }}
+              onPointerMove={() => {
+                if (!keyboardNavigation.current) return
+                keyboardNavigation.current = false
+                setSelectedDate(day.date)
               }}
               onFocus={() => setSelectedDate(day.date)}
               onClick={() => setSelectedDate(day.date)}
@@ -63,20 +81,29 @@ export function SpendingChart(props: { daily: DailyUsage[] }) {
               <span className="spending-bar-track" aria-hidden>
                 <span
                   className="spending-bar"
-                  style={{ height: `${peak ? Math.max(1, (day.quota / peak) * 100) : 1}%` }}
+                  data-empty={day.quota === 0 || undefined}
+                  style={{ height: `${peak ? (day.quota / peak) * 100 : 0}%` }}
                 />
               </span>
-              <span className="spending-date" aria-hidden>
-                {(index % Math.ceil(props.daily.length / 6) === 0 ||
-                  index === props.daily.length - 1) && (
-                  <>
-                    <span className="spending-date-long">
-                      {shortDateFormat.format(day.date * 1000)}
-                    </span>
-                    <span className="spending-date-short">{dayFormat.format(day.date * 1000)}</span>
-                  </>
-                )}
-              </span>
+              {props.compact ? (
+                <span className="spending-day-number" aria-hidden>
+                  {formatNumber(new Date(day.date * 1000).getDate(), locale)}
+                </span>
+              ) : (
+                <span className="spending-date" aria-hidden>
+                  {(index === lastDay ||
+                    (index % labelInterval === 0 && lastDay - index >= labelInterval)) && (
+                    <>
+                      <span className="spending-date-long">
+                        {shortDateFormat.format(day.date * 1000)}
+                      </span>
+                      <span className="spending-date-short">
+                        {dayFormat.format(day.date * 1000)}
+                      </span>
+                    </>
+                  )}
+                </span>
+              )}
             </Button>
           ))}
         </div>
@@ -92,17 +119,22 @@ export function SpendingChart(props: { daily: DailyUsage[] }) {
         <span>
           {t('Cost')}: <strong>{formatQuota(selected.quota, site.data, locale)}</strong>
         </span>
-        {selected.count !== undefined && (
+        {!props.compact && selected.count !== undefined && (
           <span>
             {t('Requests')}: {formatNumber(selected.count, locale)}
           </span>
         )}
-        {selected.token_used !== undefined && (
+        {!props.compact && selected.token_used !== undefined && (
           <span>
             {t('Tokens')}: {formatNumber(selected.token_used, locale)}
           </span>
         )}
       </div>
+      {props.compact && (
+        <p className="muted">
+          {t('All models and groups. Dashboard data can take a few minutes to update.')}
+        </p>
+      )}
     </div>
   )
 }

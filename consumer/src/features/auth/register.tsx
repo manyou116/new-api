@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation } from '@tanstack/react-query'
-import { CheckCircle2, Sparkles } from 'lucide-react'
+import { CheckCircle2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, Card, Checkbox, ErrorState, Field, Input, LoadingState } from '@/components/ui'
 import { ApiError, jsonBody, request } from '@/lib/api'
@@ -9,6 +9,7 @@ import { useStatus } from '@/lib/status'
 import { Turnstile } from './turnstile'
 import { safeLoginDestination } from './login'
 import { Brand } from '@/components/brand'
+import { CardCircuit } from '@/components/card-circuit'
 import './auth-account.css'
 
 export default function RegisterPage() {
@@ -68,23 +69,29 @@ export default function RegisterPage() {
     )
   if (status.data?.register_enabled === false || status.data?.password_register_enabled === false)
     return (
-      <Card className="auth-card stack">
-        <h1>{t('Registration is currently closed')}</h1>
-        <Link to="/login" search={{ next }}>
-          {t('Back to sign in')}
-        </Link>
-      </Card>
+      <div className="auth-page">
+        <Card className="auth-card stack">
+          <CardCircuit />
+          <h1>{t('Registration is currently closed')}</h1>
+          <Link className="text-link" to="/login" search={{ next }}>
+            {t('Back to sign in')}
+          </Link>
+        </Card>
+      </div>
     )
   if (registered)
     return (
-      <Card className="auth-card stack">
-        <CheckCircle2 size={32} aria-hidden="true" />
-        <h1>{t('Your account is ready')}</h1>
-        <p>{t('Sign in to start your first conversation.')}</p>
-        <Link className="button primary" to="/login" search={{ next }}>
-          {t('Sign in')}
-        </Link>
-      </Card>
+      <div className="auth-page">
+        <Card className="auth-card stack">
+          <CardCircuit />
+          <CheckCircle2 size={32} aria-hidden="true" />
+          <h1>{t('Your account is ready')}</h1>
+          <p>{t('Sign in to start your first conversation.')}</p>
+          <Link className="button button-primary" to="/login" search={{ next }}>
+            {t('Sign in')}
+          </Link>
+        </Card>
+      </div>
     )
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -94,7 +101,7 @@ export default function RegisterPage() {
   return (
     <div className="auth-page">
       <Card className="auth-card stack">
-        <Sparkles size={28} aria-hidden="true" />
+        <CardCircuit />
         <div>
           <Brand />
           <h1>{t('Make room for your ideas')}</h1>

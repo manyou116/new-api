@@ -7,7 +7,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui'
+import { ActionTooltip, Button } from '@/components/ui'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatDate, formatDurationMilliseconds, formatNumber, formatQuota } from '@/lib/format'
 import { useStatus } from '@/lib/status'
@@ -107,7 +107,9 @@ export function UsageRecords(props: {
                       <ImageIcon aria-hidden="true" />
                       {metric.count === undefined
                         ? t('Image count not recorded')
-                        : t('{{count}} images', { count: formatNumber(metric.count, locale) })}
+                        : t(metric.count === 1 ? '{{count}} image' : '{{count}} images', {
+                            count: formatNumber(metric.count, locale),
+                          })}
                     </span>
                   )}
                   {hasTextUsage && (
@@ -140,17 +142,18 @@ export function UsageRecords(props: {
                     <span className="usage-record-amount" title={cost}>
                       {cost}
                     </span>
-                    <Button
-                      className="icon-button usage-record-open"
-                      disabled={props.stale}
-                      variant="ghost"
-                      aria-haspopup="dialog"
-                      aria-label={t('View request {{id}}', { id: log.request_id || log.id })}
-                      title={t('View')}
-                      onClick={() => props.onSelect(log)}
-                    >
-                      <ChevronRight size={16} aria-hidden="true" />
-                    </Button>
+                    <ActionTooltip label={t('View')}>
+                      <Button
+                        className="icon-button usage-record-open"
+                        disabled={props.stale}
+                        variant="ghost"
+                        aria-haspopup="dialog"
+                        aria-label={t('View request {{id}}', { id: log.request_id || log.id })}
+                        onClick={() => props.onSelect(log)}
+                      >
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </Button>
+                    </ActionTooltip>
                   </div>
                 </td>
                 <td className="usage-record-performance">

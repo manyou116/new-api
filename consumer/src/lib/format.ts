@@ -65,16 +65,16 @@ export function formatDate(timestamp: number, locale?: string): string {
   }).format(new Date(timestamp * 1000))
 }
 
-/** Display an observed duration; missing measurements remain distinct from a recorded zero. */
-export function formatDurationMilliseconds(
+/** Keep the unit separate for dashboards without changing its locale-specific position. */
+export function formatDurationParts(
   milliseconds: number | null | undefined,
   locale?: string,
   display: 'localized' | 'abbreviated' = 'localized',
-): string {
+): Intl.NumberFormatPart[] {
   if (typeof milliseconds !== 'number' || !Number.isFinite(milliseconds) || milliseconds < 0)
-    return '—'
+    return [{ type: 'literal', value: '—' }]
   let divisor = 1
-  let unit = 'millisecond'
+  let unit: 'millisecond' | 'second' | 'minute' | 'hour' = 'millisecond'
   if (milliseconds >= 3_600_000) {
     divisor = 3_600_000
     unit = 'hour'
@@ -87,12 +87,29 @@ export function formatDurationMilliseconds(
   }
   if (display === 'abbreviated') {
     const symbol = { millisecond: 'ms', second: 's', minute: 'min', hour: 'h' }[unit]
-    return `${formatNumber(milliseconds / divisor, locale, { maximumFractionDigits: 2 })} ${symbol}`
+    return [
+      {
+        type: 'literal',
+        value: formatNumber(milliseconds / divisor, locale, { maximumFractionDigits: 2 }) + ' ',
+      },
+      { type: 'unit', value: symbol },
+    ]
   }
   return new Intl.NumberFormat(toIntlLocale(locale), {
     style: 'unit',
     unit,
     unitDisplay: 'short',
     maximumFractionDigits: 2,
-  }).format(milliseconds / divisor)
+  }).formatToParts(milliseconds / divisor)
+}
+
+/** Display an observed duration; missing measurements remain distinct from a recorded zero. */
+export function formatDurationMilliseconds(
+  milliseconds: number | null | undefined,
+  locale?: string,
+  display: 'localized' | 'abbreviated' = 'localized',
+): string {
+  return formatDurationParts(milliseconds, locale, display)
+    .map((part) => part.value)
+    .join('')
 }

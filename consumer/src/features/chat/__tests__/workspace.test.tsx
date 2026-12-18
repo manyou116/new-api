@@ -81,6 +81,7 @@ it('allows two conversations to stream independently and aborts only the selecte
     )
   })
   expect(screen.queryByText('First answer')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Show conversations' }))
   fireEvent.click(screen.getByRole('button', { name: /First question.*Responding/ }))
   expect(screen.getByText('First answer')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Stop response' }))
@@ -127,6 +128,8 @@ it('previews pasted and dropped images without swallowing ordinary text paste', 
 it('keeps the draft and composer when focusing the workspace and offers attachment guidance', () => {
   renderWorkspace()
   const input = screen.getByRole('textbox', { name: 'Message' })
+  expect(screen.queryByRole('complementary', { name: 'Conversations' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Show conversations' }))
   fireEvent.click(screen.getByRole('button', { name: 'Make a plan' }))
   expect(input).toHaveValue('Help me turn a rough idea into a clear action plan.')
   expect(input).toHaveFocus()
@@ -166,6 +169,7 @@ it('keeps conversation actions reachable without starting another billed request
     target: { value: 'Renamed locally' },
   })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Show conversations' }))
   expect(screen.getByRole('button', { name: 'Renamed locally' })).toBeInTheDocument()
   expect(mocks.fetch).toHaveBeenCalledTimes(1)
 })

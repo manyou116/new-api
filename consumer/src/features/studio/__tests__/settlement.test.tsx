@@ -178,6 +178,9 @@ it.each([
     const user = userEvent.setup()
     await screen.findByRole('region', { name: 'Creation settings' })
     expect(screen.getByRole('combobox', { name: 'Service plan' })).toBeVisible()
+    const settings = screen.getByRole('button', { name: 'Advanced settings' })
+    expect(settings).toHaveAttribute('aria-expanded', 'false')
+    await user.click(settings)
     expect(screen.getByRole('combobox', { name: 'Image size' })).toBeVisible()
     expect(screen.getByRole('spinbutton', { name: 'Images' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'High' })).toBeVisible()
@@ -370,6 +373,9 @@ it.each([
       </I18nextProvider>,
     )
     expect(await screen.findByRole('textbox', { name: 'Your idea' })).toHaveValue('')
+    const restoredSettings = screen.getByRole('button', { name: 'Advanced settings' })
+    expect(restoredSettings).toHaveTextContent('2 images')
+    await user.click(restoredSettings)
     expect(screen.getByRole('spinbutton', { name: 'Images' })).toHaveValue(2)
     await waitFor(() =>
       expect(screen.getByRole('combobox', { name: 'Model' })).toHaveTextContent('gpt-image-1'),

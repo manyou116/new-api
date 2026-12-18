@@ -15,7 +15,12 @@ export function ReferencePreview(props: { file: File; onRemove: () => void }) {
     <div className="row studio-reference-preview">
       {url && <img src={url} alt={props.file.name} />}
       <span className="studio-file-name">{props.file.name}</span>
-      <Button variant="ghost" aria-label={t('Remove reference image')} onClick={props.onRemove}>
+      <Button
+        variant="ghost"
+        showTooltip
+        aria-label={t('Remove reference image')}
+        onClick={props.onRemove}
+      >
         <X size={15} aria-hidden />
       </Button>
     </div>

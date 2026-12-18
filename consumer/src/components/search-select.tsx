@@ -1,7 +1,8 @@
 import { Combobox } from '@base-ui/react/combobox'
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { Check, ChevronDown, Search } from 'lucide-react'
+import { Check, ChevronDown, LoaderCircle, Search, SearchX } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { ClearSearchButton } from '@/components/ui'
 import { toIntlLocale } from '@/i18n/languages'
 
 export interface SelectOption {
@@ -14,6 +15,7 @@ export interface SelectOption {
 /** Searchable single selection; Base UI owns focus, keyboard navigation and dismissal. */
 export function SearchSelect(props: {
   label: string
+  hideLabel?: boolean
   value: string
   options: SelectOption[]
   onValueChange: (value: string) => void
@@ -21,6 +23,7 @@ export function SearchSelect(props: {
   searchPlaceholder?: string
   disabled?: boolean
   loading?: boolean
+  gridColumns?: 2 | 3 | 4
   footer?: ReactNode
   popupClassName?: string
   id?: string
@@ -36,11 +39,12 @@ export function SearchSelect(props: {
   const selected = props.options.find((option) => option.value === props.value) || null
   return (
     <div className="field search-select">
-      <label className="field-label" htmlFor={id}>
+      <label className={props.hideLabel ? 'sr-only' : 'field-label'} htmlFor={id}>
         {props.label}
       </label>
       <Combobox.Root
         items={props.options}
+        grid={!!props.gridColumns}
         value={selected}
         open={open && !props.disabled}
         inputValue={search}
@@ -80,33 +84,30 @@ export function SearchSelect(props: {
               aria-busy={props.loading}
             >
               <div className="search-select-search">
-                <Search size={16} aria-hidden />
+                {props.loading ? (
+                  <LoaderCircle size={16} className="spin" aria-hidden />
+                ) : (
+                  <Search size={16} aria-hidden />
+                )}
                 <Combobox.Input
                   ref={inputRef}
-                  className="input"
+                  className="search-select-query"
                   aria-label={t('Search {{label}}', { label: props.label })}
                   placeholder={props.searchPlaceholder || t('Type to search…')}
                 />
+                {search && <ClearSearchButton input={inputRef} onClear={() => setSearch('')} />}
               </div>
               <Combobox.Empty className="search-select-empty">
-                {t('No matching options')}
+                {!props.loading && <SearchX size={20} aria-hidden />}
+                {props.loading ? t('Loading…') : t('No matching options')}
               </Combobox.Empty>
               <Combobox.List className="search-select-list">
-                {(option: SelectOption) => (
-                  <Combobox.Item
-                    className="search-select-option"
-                    key={option.value}
-                    value={option}
-                    disabled={props.loading}
-                  >
-                    <span className="search-select-option-copy">
-                      <strong>{option.label}</strong>
-                      {option.description && <small>{option.description}</small>}
-                    </span>
-                    <Combobox.ItemIndicator>
-                      <Check size={16} aria-hidden />
-                    </Combobox.ItemIndicator>
-                  </Combobox.Item>
+                {props.gridColumns ? (
+                  <OptionGrid columns={props.gridColumns} loading={props.loading} />
+                ) : (
+                  (option: SelectOption) => (
+                    <Option key={option.value} option={option} loading={props.loading} />
+                  )
                 )}
               </Combobox.List>
               {props.footer && (
@@ -123,4 +124,37 @@ export function SearchSelect(props: {
       </Combobox.Root>
     </div>
   )
+}
+
+function Option(props: { option: SelectOption; loading?: boolean }) {
+  const { option } = props
+  return (
+    <Combobox.Item className="search-select-option" value={option} disabled={props.loading}>
+      <span className="search-select-option-copy">
+        <strong>{option.label}</strong>
+        {option.description && <small>{option.description}</small>}
+      </span>
+      <Combobox.ItemIndicator className="option-check">
+        <Check size={16} aria-hidden />
+      </Combobox.ItemIndicator>
+    </Combobox.Item>
+  )
+}
+
+function OptionGrid(props: { columns: number; loading?: boolean }) {
+  const options = Combobox.useFilteredItems<SelectOption>()
+  return Array.from({ length: Math.ceil(options.length / props.columns) }, (_, index) => {
+    const start = index * props.columns
+    return (
+      <Combobox.Row
+        key={index}
+        className="search-select-row"
+        style={{ gridTemplateColumns: `repeat(${props.columns},minmax(0,1fr))` }}
+      >
+        {options.slice(start, start + props.columns).map((option) => (
+          <Option key={option.value} option={option} loading={props.loading} />
+        ))}
+      </Combobox.Row>
+    )
+  })
 }

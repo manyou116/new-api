@@ -2,12 +2,13 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Badge, Button, Card, EmptyState, ErrorState, Modal } from '@/components/ui'
+import { Badge, Button, EmptyState, ErrorState, Modal } from '@/components/ui'
 import { request } from '@/lib/api'
 import { enabledOAuthProviders, startOAuth } from '@/lib/auth-oauth'
 import { useSession } from '@/lib/session'
 import { useStatus } from '@/lib/status'
 import { SecurityDialog, type SecurityAction } from '@/features/auth/security-dialog'
+import { AccountSection } from './AccountSection'
 
 interface LinkedProvider {
   provider_id: number
@@ -52,11 +53,7 @@ export function AccountConnections() {
       .map((binding) => ({ slug: binding.provider_slug, name: binding.provider_name })),
   ]
   return (
-    <Card className="stack">
-      <div className="row">
-        <Link2 size={22} aria-hidden="true" />
-        <h2>{t('Linked accounts')}</h2>
-      </div>
+    <AccountSection icon={Link2} title={t('Linked accounts')}>
       <p className="muted">
         {t(
           'Connect another secure way to sign in. Your existing security verification still applies.',
@@ -146,6 +143,6 @@ export function AccountConnections() {
         action={action}
         onClose={() => setAction(null)}
       />
-    </Card>
+    </AccountSection>
   )
 }

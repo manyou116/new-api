@@ -50,7 +50,7 @@ export default function PlansPage() {
   const subscriptions = useQuery({ queryKey: ['subscriptions'], queryFn: getSubscriptions })
   const info = useQuery({ queryKey: ['topup-info'], queryFn: getTopupInfo })
   const activeIDs = new Set(
-    subscriptions.data?.subscriptions.map(({ subscription, card_theme }) => subscription.id),
+    subscriptions.data?.subscriptions.map(({ subscription }) => subscription.id),
   )
   const history =
     subscriptions.data?.all_subscriptions.filter(
@@ -158,8 +158,9 @@ export default function PlansPage() {
       <h2>{t('Find your next card')}</h2>
       {plans.isPending && <LoadingState />}
       {plans.error && <ErrorState error={plans.error} retry={() => void plans.refetch()} />}
-      {plans.data?.length === 0 && (
+      {!plans.error && plans.data?.length === 0 && (
         <EmptyState
+          illustration
           title={t('No plans available yet')}
           description={t('You can continue using your wallet balance.')}
         />

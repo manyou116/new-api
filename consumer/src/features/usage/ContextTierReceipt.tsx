@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { tokenPriceLabels } from '@/components/model-price'
+import { ChargeTable, tokenPriceLabels } from '@/components/model-price'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatDisplayCurrencyFromUSD, formatNumber } from '@/lib/format'
 import type { SiteStatus } from '@/lib/status'
@@ -17,11 +17,11 @@ export function ContextTierReceipt(props: {
   const threshold = formatNumber(rates.threshold, locale)
   const high = props.length > rates.threshold
   const active = high ? rates.above : rates.within
-  const fields = Object.keys(tokenPriceLabels).filter(
-    (key) => key in rates.within || key in rates.above,
-  )
+  const fields = Object.entries(tokenPriceLabels)
+    .filter(([key]) => key in rates.within || key in rates.above)
+    .map(([key, label]) => ({ key, label: t(label) + (key === 'cc12h' ? ' (12h)' : '') }))
   const lines: { label: string; quantity?: number; rate: number; upper: boolean }[] = []
-  for (const key of fields) {
+  for (const { key, label } of fields) {
     const rate = active[key]
     if (rate === undefined) continue
     const recorded = quantities[key]
@@ -46,7 +46,7 @@ export function ContextTierReceipt(props: {
       }
     } else if (quantity !== 0 || key === 'p') {
       lines.push({
-        label: t(tokenPriceLabels[key]!) + (key === 'cc12h' ? ' (12h)' : ''),
+        label,
         quantity,
         rate,
         upper: high,
@@ -72,14 +72,16 @@ export function ContextTierReceipt(props: {
         <span>{t('Price per million tokens')}</span>
       </div>
       <div className="billing-price-scroll">
-        <table className="consumer-table billing-price-table" aria-label={t('Tier prices')}>
+        <table
+          className="consumer-table billing-price-table billing-tier-table"
+          aria-label={t('Tier prices')}
+        >
           <thead>
             <tr>
               <th scope="col">{t('Input context length')}</th>
-              {fields.map((key) => (
+              {fields.map(({ key, label }) => (
                 <th key={key} scope="col">
-                  {t(tokenPriceLabels[key]!)}
-                  {key === 'cc12h' && ' (12h)'}
+                  {label}
                 </th>
               ))}
             </tr>
@@ -87,16 +89,20 @@ export function ContextTierReceipt(props: {
           <tbody>
             {[false, true].map((upper) => (
               <tr key={String(upper)} data-matched={used.has(upper)}>
-                <th scope="row">
+                <th scope="row" data-label={t('Input context length')}>
                   {upper ? '>' : '≤'} {threshold}
                   <small>
                     {upper ? rates.above_label : rates.within_label}
                     {used.has(upper) && <> · {t('Applied')}</>}
                   </small>
                 </th>
-                {fields.map((key) => {
+                {fields.map(({ key, label }) => {
                   const rate = (upper ? rates.above : rates.within)[key]
-                  return <td key={key}>{rate === undefined ? '—' : money(rate, 8)}</td>
+                  return (
+                    <td key={key} data-label={label}>
+                      {rate === undefined ? '—' : money(rate, 8)}
+                    </td>
+                  )
                 })}
               </tr>
             ))}
@@ -114,32 +120,16 @@ export function ContextTierReceipt(props: {
           ? t('Only billable input above the threshold uses the higher input rate.')
           : t('The matched tier applies to the entire request.')}
       </p>
-      <div className="billing-price-scroll">
-        <table className="consumer-table billing-price-table" aria-label={t('Charge calculation')}>
-          <thead>
-            <tr>
-              <th scope="col">{t('Billing item')}</th>
-              <th scope="col">{t('Billable tokens')}</th>
-              <th scope="col">{t('Price per million tokens')}</th>
-              <th scope="col">{t('Cost')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((line) => (
-              <tr key={line.label}>
-                <th scope="row">{line.label}</th>
-                <td>{line.quantity === undefined ? '—' : formatNumber(line.quantity, locale)}</td>
-                <td>{money(line.rate, 8)}</td>
-                <td>
-                  {line.quantity === undefined
-                    ? '—'
-                    : money((line.quantity / 1_000_000) * line.rate, 10)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ChargeTable
+        lines={lines.map((line) => ({
+          key: line.label,
+          label: line.label,
+          quantity: line.quantity,
+          price: money(line.rate, 8),
+          cost:
+            line.quantity === undefined ? '—' : money((line.quantity / 1_000_000) * line.rate, 10),
+        }))}
+      />
     </section>
   )
 }

@@ -80,3 +80,15 @@ it.each([1, 10, 100])(
     else expect(screen.queryByRole('link', { name: 'Administration' })).not.toBeInTheDocument()
   },
 )
+
+it('does not repeat the wallet amount while it can be hidden on the wallet page', async () => {
+  await setup('/wallet')
+  expect(await screen.findByRole('link', { name: 'My wallet' })).toBeVisible()
+  expect(screen.queryByText('Available balance')).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Payment records' })).toHaveAttribute('href', '/orders')
+})
+it('keeps image studio selected in the creations library', async () => {
+  await setup('/library')
+  expect(await screen.findByRole('link', { name: 'Image studio' })).toHaveClass('active')
+  expect(screen.getByText('Available balance')).toBeVisible()
+})

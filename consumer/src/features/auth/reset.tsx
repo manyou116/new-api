@@ -6,6 +6,7 @@ import { Button, Card, CopyButton, ErrorState, Field, Input, LoadingState } from
 import { jsonBody, request } from '@/lib/api'
 import { useStatus } from '@/lib/status'
 import { Turnstile } from './turnstile'
+import { CardCircuit } from '@/components/card-circuit'
 import './auth-account.css'
 
 export default function PasswordResetPage() {
@@ -60,6 +61,7 @@ export default function PasswordResetPage() {
   return (
     <div className="auth-page">
       <Card className="auth-card stack">
+        <CardCircuit />
         <h1>{t('Find your way back')}</h1>
         <p className="muted">{t('Recover access using the email linked to your account.')}</p>
         {newPassword ? (

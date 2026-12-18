@@ -33,7 +33,9 @@ export function ServiceGroupOptions(props: {
             onClick={() => props.onValueChange(group.id)}
           >
             <span className="service-group-option-label">
-              {group.id === props.value && <Check size={14} aria-hidden />}
+              <span className="service-group-mark" aria-hidden>
+                {group.id === props.value && <Check size={11} strokeWidth={3} />}
+              </span>
               <strong>{group.id}</strong>
               <span className="service-group-option-ratio">
                 {group.ratio === 'auto'

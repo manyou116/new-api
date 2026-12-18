@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { CircleHelp, ImagePlus, Lightbulb, Plus, Sparkles } from 'lucide-react'
+import { CircleHelp, ImagePlus, Lightbulb, Plus, SlidersHorizontal, Sparkles } from 'lucide-react'
 import {
   Button,
   Card,
@@ -19,7 +19,7 @@ import { request } from '@/lib/api'
 import { useCatalog } from '@/lib/catalog'
 import { usePreferredModel } from '@/lib/use-preferred-model'
 import { readStudioDraft, saveStudioDraft } from './draft'
-import { formatQuota } from '@/lib/format'
+import { formatNumber, formatQuota } from '@/lib/format'
 import { useSession } from '@/lib/session'
 import { useStatus } from '@/lib/status'
 import { toIntlLocale } from '@/i18n/languages'
@@ -43,6 +43,7 @@ export default function StudioPage() {
 
 function StudioWorkspace(props: { userId: number }) {
   const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const catalog = useCatalog()
   const status = useStatus()
   const session = useSession()
@@ -96,6 +97,9 @@ function StudioWorkspace(props: { userId: number }) {
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsID = useId()
+  const settingsSummaryID = useId()
   const [ideasOpen, setIdeasOpen] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const [fileError, setFileError] = useState('')
@@ -107,6 +111,15 @@ function StudioWorkspace(props: { userId: number }) {
   const validSize = presets.some((preset) => `${preset.width}x${preset.height}` === size)
     ? size
     : ''
+  const qualityOptions = [
+    ['', t('Model default')],
+    ['low', t('Low')],
+    ['medium', t('Medium')],
+    ['high', t('High')],
+    ['standard', t('Standard')],
+    ['hd', t('HD')],
+  ] as const
+  const selectedQuality = qualityOptions.find(([value]) => value === quality)?.[1]
   const mode = files.length ? 'edit' : 'generation'
   const payload: StudioRequest = {
     group: catalog.group,
@@ -253,8 +266,9 @@ function StudioWorkspace(props: { userId: number }) {
     quoteStatus = `${t('Service group')}: ${estimate.data.resolved_group}`
 
   return (
-    <div className="page-stack studio-page">
+    <div className="page-stack page-compact studio-page">
       <PageHeader
+        compact
         title={t('Image studio')}
         actions={
           <>
@@ -330,18 +344,17 @@ function StudioWorkspace(props: { userId: number }) {
                 {t('The saved size is unavailable for this model. Choose an image size again.')}
               </p>
             )}
-            <Field label={t('Your idea')}>
-              <Textarea
-                rows={4}
-                maxLength={16_000}
-                required
-                value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
-                placeholder={t(
-                  'A quiet bookshop on a rainy evening, warm lights spilling onto the street, cinematic photography…',
-                )}
-              />
-            </Field>
+            <Textarea
+              aria-label={t('Your idea')}
+              rows={2}
+              maxLength={16_000}
+              required
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              placeholder={t(
+                'A quiet bookshop on a rainy evening, warm lights spilling onto the street, cinematic photography…',
+              )}
+            />
             <div className="studio-prompt-tools">
               <Button
                 variant="secondary"
@@ -390,85 +403,6 @@ function StudioWorkspace(props: { userId: number }) {
                 ))}
               </div>
             )}
-            <section
-              className="studio-advanced studio-settings"
-              aria-label={t('Creation settings')}
-            >
-              <div className="stack">
-                <ServicePicker kind="image" model={model} onModelChange={setModel} />
-                <div className="studio-options-row">
-                  <Field label={t('Image size')}>
-                    <Select
-                      value={validSize}
-                      onValueChange={setSize}
-                      options={[
-                        { value: '', label: t('Model default') },
-                        ...presets.map((preset) => ({
-                          value: `${preset.width}x${preset.height}`,
-                          label: `${preset.aspect_ratio} · ${preset.tier_label}${preset.experimental ? ` · ${t('Experimental')}` : ''}`,
-                        })),
-                      ]}
-                    />
-                  </Field>
-                </div>
-                <fieldset className="studio-count">
-                  <legend>{t('Images')}</legend>
-                  <div className="studio-count-presets">
-                    {[1, 2, 4, 8]
-                      .filter((value) => value <= (config.data?.max_batch_size || 1000))
-                      .map((value) => (
-                        <Button
-                          key={value}
-                          variant="secondary"
-                          aria-label={t('{{count}} images', { count: value })}
-                          aria-pressed={count === value}
-                          onClick={() => setCount(value)}
-                        >
-                          {value}
-                        </Button>
-                      ))}
-                    <Field label={t('custom')}>
-                      <Input
-                        aria-label={t('Images')}
-                        type="number"
-                        min={1}
-                        max={config.data?.max_batch_size || 1000}
-                        step={1}
-                        required
-                        value={Number.isNaN(count) ? '' : count}
-                        onChange={(event) => setCount(event.target.valueAsNumber)}
-                      />
-                    </Field>
-                  </div>
-                </fieldset>
-                <fieldset className="studio-quality">
-                  <legend>{t('Quality')}</legend>
-                  <div className="studio-quality-options">
-                    {['', 'low', 'medium', 'high', 'standard', 'hd'].map((value) => (
-                      <Button
-                        key={value}
-                        variant="secondary"
-                        aria-pressed={quality === value}
-                        onClick={() => setQuality(value)}
-                      >
-                        {t(
-                          (
-                            {
-                              '': 'Model default',
-                              low: 'Low',
-                              medium: 'Medium',
-                              high: 'High',
-                              standard: 'Standard',
-                              hd: 'HD',
-                            } as Record<string, string>
-                          )[value]!,
-                        )}
-                      </Button>
-                    ))}
-                  </div>
-                </fieldset>
-              </div>
-            </section>
             {count > (config.data?.interactive_batch_limit || 10) && (
               <p className="muted studio-note">
                 {t(
@@ -507,41 +441,120 @@ function StudioWorkspace(props: { userId: number }) {
                 {t('Image creation is currently unavailable.')}
               </p>
             )}
-            <div className="studio-submit-area">
-              <div className="studio-submit-row">
-                <div className="studio-estimate" aria-live="polite">
-                  <span>{t('Estimated total')}</span>
-                  <strong>
-                    {quoteCurrent && estimate.data
-                      ? formatQuota(
-                          estimate.data.estimated_quota,
-                          status.data,
-                          toIntlLocale(i18n.resolvedLanguage),
-                        )
-                      : '—'}
-                  </strong>
+            <section className="studio-settings" aria-label={t('Creation settings')}>
+              <ServicePicker kind="image" model={model} onModelChange={setModel} />
+              <Button
+                variant="secondary"
+                className="studio-settings-toggle"
+                aria-expanded={settingsOpen}
+                aria-controls={settingsID}
+                aria-describedby={settingsSummaryID}
+                aria-label={t('Advanced settings')}
+                onClick={() => setSettingsOpen(!settingsOpen)}
+              >
+                <SlidersHorizontal size={15} aria-hidden />
+                <span id={settingsSummaryID}>
+                  {size || t('Model default')}
+                  {quality && selectedQuality ? ' · ' + selectedQuality : ''} ·{' '}
+                  <span>
+                    {t(count === 1 ? '{{count}} image' : '{{count}} images', {
+                      count:
+                        Number.isInteger(count) && count > 0 ? formatNumber(count, locale) : '—',
+                    })}
+                  </span>
+                </span>
+              </Button>
+              <div className="studio-advanced" hidden={!settingsOpen} id={settingsID}>
+                <div className="studio-options-row">
+                  <Field label={t('Image size')}>
+                    <Select
+                      value={validSize}
+                      onValueChange={setSize}
+                      options={[
+                        { value: '', label: t('Model default') },
+                        ...presets.map((preset) => ({
+                          value: `${preset.width}x${preset.height}`,
+                          label: `${preset.aspect_ratio} · ${preset.tier_label}${preset.experimental ? ` · ${t('Experimental')}` : ''}`,
+                        })),
+                      ]}
+                    />
+                  </Field>
                 </div>
-                <Button type="submit" busy={submit.isPending} disabled={!canCreate}>
-                  <Sparkles size={17} />
-                  {files.length ? t('Create with references') : t('Create images')}
-                </Button>
+                <fieldset className="studio-count">
+                  <legend>{t('Images')}</legend>
+                  <div className="studio-count-presets">
+                    {[1, 2, 4, 8]
+                      .filter((value) => value <= (config.data?.max_batch_size || 1000))
+                      .map((value) => (
+                        <Button
+                          key={value}
+                          variant="secondary"
+                          aria-label={t(value === 1 ? '{{count}} image' : '{{count}} images', {
+                            count: formatNumber(value, locale),
+                          })}
+                          aria-pressed={count === value}
+                          onClick={() => setCount(value)}
+                        >
+                          {formatNumber(value, locale)}
+                        </Button>
+                      ))}
+                    <Field label={t('custom')}>
+                      <Input
+                        aria-label={t('Images')}
+                        type="number"
+                        min={1}
+                        max={config.data?.max_batch_size || 1000}
+                        step={1}
+                        required
+                        value={Number.isNaN(count) ? '' : count}
+                        onChange={(event) => setCount(event.target.valueAsNumber)}
+                      />
+                    </Field>
+                  </div>
+                </fieldset>
+                <fieldset className="studio-quality">
+                  <legend>{t('Quality')}</legend>
+                  <div className="studio-quality-options">
+                    {qualityOptions.map(([value, label]) => (
+                      <Button
+                        key={value}
+                        variant="secondary"
+                        aria-pressed={quality === value}
+                        onClick={() => setQuality(value)}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                </fieldset>
               </div>
-              <div className="studio-submit-context">
-                <span className="studio-batch-note">
-                  {t('{{count}} images', {
-                    count: Number.isInteger(count) && count > 0 ? count : '—',
-                  })}
-                </span>
-                <span
-                  className="muted studio-quote-status"
-                  data-testid="studio-quote-status"
-                  aria-live="polite"
-                  title={quoteStatus || undefined}
-                >
-                  {quoteStatus || '\u00a0'}
-                </span>
+              <div className="studio-submit-area">
+                <div className="studio-submit-row">
+                  <div className="studio-estimate" aria-live="polite">
+                    <span>{t('Estimated total')}</span>
+                    <strong>
+                      {quoteCurrent && estimate.data
+                        ? formatQuota(estimate.data.estimated_quota, status.data, locale)
+                        : '—'}
+                    </strong>
+                  </div>
+                  <Button type="submit" busy={submit.isPending} disabled={!canCreate}>
+                    <Sparkles size={17} />
+                    {files.length ? t('Create with references') : t('Create images')}
+                  </Button>
+                </div>
+                <div className="studio-submit-context">
+                  <span
+                    className="muted studio-quote-status"
+                    data-testid="studio-quote-status"
+                    aria-live="polite"
+                    title={quoteStatus || undefined}
+                  >
+                    {quoteStatus || '\u00a0'}
+                  </span>
+                </div>
               </div>
-            </div>
+            </section>
           </form>
         </Card>
         <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title={t('Creation help')}>

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowUpRight, CreditCard, Layers, Wallet } from 'lucide-react'
+import { ArrowUpRight, CreditCard, Eye, EyeOff, RefreshCw, Ticket } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Card, ErrorState, Field, Input, LoadingState, PageHeader } from '@/components/ui'
@@ -33,6 +33,8 @@ export default function WalletPage() {
   const cache = useQueryClient()
   const info = useQuery({ queryKey: ['topup-info'], queryFn: getTopupInfo })
   const subscriptions = useQuery({ queryKey: ['subscriptions'], queryFn: getSubscriptions })
+  const [hideBalance, setHideBalance] = useState(false)
+  const [redeemSelected, setRedeemSelected] = useState(false)
   const [methodChoice, setMethod] = useState('')
   const [waffoMethod, setWaffoMethod] = useState('')
   const [amount, setAmount] = useState('10')
@@ -178,6 +180,8 @@ export default function WalletPage() {
     },
   })
   const products = creemProducts(info.data)
+  const online = methods.length > 0 || products.length > 0
+  const showRedeem = info.data?.enable_redemption && (redeemSelected || !online)
   let planStatus = t('Checking plan status…')
   if (subscriptions.isError) planStatus = t('Plan status unavailable')
   else if (subscriptions.data) {
@@ -186,253 +190,281 @@ export default function WalletPage() {
       : t('No active plan')
   }
   return (
-    <div className="page-stack">
+    <div className="page-stack page-compact wallet-page">
       <PaymentReturnStatus />
       <PageHeader
-        eyebrow={t('YOUR EVERYDAY AI')}
-        title={t('Wallet')}
-        description={t('A clear view of your balance. More room for your next idea.')}
+        compact
+        title={t('My wallet')}
         actions={
-          <div className="row">
-            <Button variant="secondary" busy={refresh.isPending} onClick={() => refresh.mutate()}>
-              {t('Refresh')}
+          <>
+            <Button
+              variant="ghost"
+              className="icon-button"
+              aria-label={t('Refresh')}
+              showTooltip
+              busy={refresh.isPending}
+              onClick={() => refresh.mutate()}
+            >
+              <RefreshCw size={16} aria-hidden />
             </Button>
-            <Link to="/orders" className="button button-secondary">
+            <Link to="/orders" className="button button-ghost">
               {t('View orders')}
-              <ArrowUpRight size={16} />
+              <ArrowUpRight size={15} aria-hidden />
             </Link>
-          </div>
+            <CheckinButton />
+          </>
         }
       />
       <Card className="wallet-overview">
-        <div className="wallet-overview-main">
-          <div className="wallet-balance">
-            <span className="row">
-              <Wallet size={19} aria-hidden />
-              {t('Wallet balance')}
-              <CheckinButton />
-            </span>
-            <strong className="balance-number">
-              {formatBalance(session.user?.quota || 0, site.data, locale)}
-            </strong>
-            <span className="muted">
-              {t('Pay for what you use. Your balance stays in your account.')}
-            </span>
+        <div className="wallet-balance">
+          <div className="row">
+            {t('Wallet balance')}
+            <Button
+              variant="ghost"
+              className="wallet-visibility"
+              aria-label={t(hideBalance ? 'Show amounts' : 'Hide amounts')}
+              showTooltip
+              onClick={() => setHideBalance(!hideBalance)}
+            >
+              {hideBalance ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
+            </Button>
           </div>
-          <div className="wallet-usage-summary">
-            <span>{t('TOTAL USAGE')}</span>
-            <strong>{formatBalance(session.user?.used_quota || 0, site.data, locale)}</strong>
-            <Link to="/usage" className="text-link">
-              {t('Explore usage')}
-              <ArrowUpRight size={14} aria-hidden />
-            </Link>
-          </div>
+          <strong className="balance-number">
+            {hideBalance ? '••••••' : formatBalance(session.user?.quota || 0, site.data, locale)}
+          </strong>
         </div>
-        <Link to="/plans" className="wallet-plan-link">
-          <span className="row">
-            <Layers size={16} aria-hidden />
+        <div className="wallet-ledger">
+          <Link to="/usage" title={t('Explore usage')}>
+            <span>{t('TOTAL USAGE')}</span>
+            <strong>
+              {hideBalance
+                ? '••••'
+                : formatBalance(session.user?.used_quota || 0, site.data, locale)}
+            </strong>
+            <ArrowUpRight size={15} aria-hidden />
+          </Link>
+          <Link to="/plans" title={t('Manage plans')}>
+            <CreditCard size={16} aria-hidden />
             {planStatus}
-          </span>
-          <span className="row">
-            {t('Manage plans')}
-            <ArrowUpRight size={14} aria-hidden />
-          </span>
-        </Link>
+            <span className="sr-only">{t('Manage plans')}</span>
+            <ArrowUpRight size={15} aria-hidden />
+          </Link>
+        </div>
       </Card>
       {notice && <p role="status">{t(notice)}</p>}
       {refresh.error && <ErrorState error={refresh.error} />}
       {info.isPending && <LoadingState />}
       {info.isError && <ErrorState error={info.error} retry={() => void info.refetch()} />}
       {info.data && (
-        <div className="wallet-columns">
-          <Card className="stack">
-            <div className="row">
-              <CreditCard size={20} />
-              <h2>{t('Add balance')}</h2>
-            </div>
-            {!methods.length && !products.length && (
-              <p className="muted">{t('Online payments are not available right now.')}</p>
-            )}
-            {!!methods.length && (
-              <form
-                className="stack"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  if (quoteReady && !pay.isPending && !checkout && !creatingOrder.current)
-                    confirmCheckout()
-                }}
-              >
-                <Field
-                  label={
-                    info.data.request_amount_unit === 'TOKENS'
-                      ? t('Recharge quota units')
-                      : t('Recharge amount')
-                  }
-                  hint={t(
-                    'The server applies your account discount and calculates the payment amount.',
-                  )}
-                >
-                  <Input
-                    type="number"
-                    disabled={pay.isPending || !!checkout}
-                    min={minimum}
-                    step="1"
-                    value={amount}
-                    onChange={(event) => {
-                      setAmount(event.target.value)
-                      setCheckout(null)
-                    }}
-                    required
-                  />
-                </Field>
-                <p className="muted">
-                  {t('Minimum recharge: {{amount}}', {
-                    amount: formatNumber(minimum, locale),
-                  })}
-                </p>
-                <div className="row preset-row">
-                  {info.data.amount_options
-                    ?.filter((value) => Number.isSafeInteger(value) && value >= minimum)
-                    .slice(0, 6)
-                    .map((value) => (
-                      <Button
-                        key={value}
-                        variant={Number(amount) === value ? 'primary' : 'secondary'}
-                        aria-pressed={numericAmount === value}
-                        disabled={pay.isPending || !!checkout}
-                        onClick={() => {
-                          setAmount(String(value))
-                          setQuoteAmount(value)
-                          setCheckout(null)
-                          pay.reset()
-                        }}
-                      >
-                        {formatNumber(value, locale)}
-                      </Button>
-                    ))}
-                </div>
-                <PaymentMethods
-                  label={t('Payment method')}
-                  methods={methods}
-                  value={method}
-                  disabled={pay.isPending || !!checkout}
-                  onChange={(value) => {
-                    setMethod(value)
-                    setCheckout(null)
-                    pay.reset()
-                  }}
-                />
-                {method === 'waffo' && !!info.data.waffo_pay_methods?.length && (
-                  <PaymentMethods
-                    label={t('Waffo payment option')}
-                    methods={[
-                      { type: '', name: t('Let the payment provider choose') },
-                      ...info.data.waffo_pay_methods.map((item, index) => ({
-                        type: String(index),
-                        name: item.name,
-                      })),
-                    ]}
-                    value={waffoMethod}
-                    disabled={pay.isPending || !!checkout}
-                    onChange={setWaffoMethod}
-                  />
-                )}
-                <section
-                  className="quote-total"
-                  aria-label={t('Quoted payment amount')}
-                  aria-busy={quoteUpdating}
-                >
-                  <span>{t('Quoted payment amount')}</span>
-                  <strong>{displayedQuote}</strong>
-                  <div className="query-status quote-status" role="status">
-                    {quoteUpdating && t('Calculating your price…')}
-                    {!validAmount &&
-                      t('Minimum recharge: {{amount}}', { amount: formatNumber(minimum, locale) })}
-                    {inputSettled && validAmount && quote.error && (
-                      <>
-                        <span>
-                          {t(
-                            quote.error.message,
-                            quote.error instanceof ApiError ? quote.error.params : undefined,
-                          )}
-                        </span>
-                        <Button
-                          variant="ghost"
-                          onClick={() => void quote.refetch()}
-                          busy={quote.isFetching}
-                        >
-                          {t('Try again')}
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                  <div className="quote-request">
-                    <span>{t('Balance increase')}</span>
-                    <span>
-                      {validAmount ? formatNumber(numericAmount, locale) : '—'}{' '}
-                      {info.data.request_amount_unit || ''}
-                    </span>
-                  </div>
-                  <small>
-                    {t(
-                      'The server quote shows the payment amount. Your wallet receives the recharge amount shown above after payment is confirmed.',
-                    )}
-                  </small>
-                </section>
-                <Button type="submit" busy={pay.isPending} disabled={!quoteReady || !!checkout}>
-                  {t('Confirm and continue to payment')}
-                </Button>
-              </form>
-            )}
-            {products.map((product) => (
-              <div className="product-option" key={product.productId}>
-                <div>
-                  <strong>{product.name}</strong>
-                  <p className="muted">{formatMoney(product.price, product.currency, locale)}</p>
-                  <p className="muted">
-                    {t('Balance increase')}: {formatBalance(product.quota, site.data, locale)}
-                  </p>
-                </div>
+        <Card className="wallet-funding stack">
+          {online && info.data.enable_redemption ? (
+            <div className="wallet-funding-switch">
+              <h2>
                 <Button
-                  variant="secondary"
-                  disabled={!!checkout}
-                  busy={pay.isPending}
-                  onClick={() => confirmCheckout({ product_id: product.productId })}
+                  variant="ghost"
+                  aria-pressed={!showRedeem}
+                  onClick={() => setRedeemSelected(false)}
+                  disabled={redeem.isPending}
                 >
-                  {t('Confirm and continue to payment')}
+                  {t('Add balance')}
                 </Button>
-              </div>
-            ))}
-            {pay.error && <ErrorState error={pay.error} />}
-          </Card>
-          <div className="stack">
-            {info.data.enable_redemption && (
-              <Card>
+              </h2>
+              <h2>
+                <Button
+                  variant="ghost"
+                  aria-pressed={showRedeem}
+                  onClick={() => setRedeemSelected(true)}
+                  disabled={pay.isPending || !!checkout}
+                >
+                  {t('Redemption code')}
+                </Button>
+              </h2>
+            </div>
+          ) : (
+            <h2 className="row">
+              {showRedeem ? <Ticket size={20} aria-hidden /> : <CreditCard size={20} aria-hidden />}
+              {t(showRedeem ? 'Have a gift code?' : 'Add balance')}
+            </h2>
+          )}
+          {!showRedeem && (
+            <>
+              {!methods.length && !products.length && (
+                <p className="muted">{t('Online payments are not available right now.')}</p>
+              )}
+              {!!methods.length && (
                 <form
-                  className="stack"
+                  className="stack wallet-topup"
                   onSubmit={(event) => {
                     event.preventDefault()
-                    if (code.trim()) redeem.mutate()
+                    if (quoteReady && !pay.isPending && !checkout && !creatingOrder.current)
+                      confirmCheckout()
                   }}
                 >
-                  <h2>{t('Have a gift code?')}</h2>
-                  <Field label={t('Redemption code')}>
+                  <Field
+                    label={
+                      info.data.request_amount_unit === 'TOKENS'
+                        ? t('Recharge quota units')
+                        : t('Recharge amount')
+                    }
+                    hint={t('Minimum recharge: {{amount}}', {
+                      amount: formatNumber(minimum, locale),
+                    })}
+                  >
                     <Input
-                      autoComplete="off"
-                      value={code}
-                      onChange={(event) => setCode(event.target.value)}
+                      type="number"
+                      disabled={pay.isPending || !!checkout}
+                      min={minimum}
+                      step="1"
+                      value={amount}
+                      onChange={(event) => {
+                        setAmount(event.target.value)
+                        setCheckout(null)
+                      }}
                       required
                     />
                   </Field>
-                  <Button type="submit" variant="secondary" busy={redeem.isPending}>
-                    {t('Redeem code')}
+
+                  <div className="row preset-row">
+                    {info.data.amount_options
+                      ?.filter((value) => Number.isSafeInteger(value) && value >= minimum)
+                      .slice(0, 6)
+                      .map((value) => (
+                        <Button
+                          key={value}
+                          variant={Number(amount) === value ? 'primary' : 'secondary'}
+                          aria-pressed={numericAmount === value}
+                          disabled={pay.isPending || !!checkout}
+                          onClick={() => {
+                            setAmount(String(value))
+                            setQuoteAmount(value)
+                            setCheckout(null)
+                            pay.reset()
+                          }}
+                        >
+                          {formatNumber(value, locale)}
+                        </Button>
+                      ))}
+                  </div>
+                  <PaymentMethods
+                    label={t('Payment method')}
+                    methods={methods}
+                    value={method}
+                    disabled={pay.isPending || !!checkout}
+                    onChange={(value) => {
+                      setMethod(value)
+                      setCheckout(null)
+                      pay.reset()
+                    }}
+                  />
+                  {method === 'waffo' && !!info.data.waffo_pay_methods?.length && (
+                    <PaymentMethods
+                      label={t('Waffo payment option')}
+                      methods={[
+                        { type: '', name: t('Let the payment provider choose') },
+                        ...info.data.waffo_pay_methods.map((item, index) => ({
+                          type: String(index),
+                          name: item.name,
+                        })),
+                      ]}
+                      value={waffoMethod}
+                      disabled={pay.isPending || !!checkout}
+                      onChange={setWaffoMethod}
+                    />
+                  )}
+                  <section
+                    className="quote-total"
+                    aria-label={t('Quoted payment amount')}
+                    aria-busy={quoteUpdating}
+                  >
+                    <span>{t('Quoted payment amount')}</span>
+                    <strong>{displayedQuote}</strong>
+                    <div className="query-status quote-status" role="status">
+                      {quoteUpdating && t('Calculating your price…')}
+                      {!validAmount &&
+                        t('Minimum recharge: {{amount}}', {
+                          amount: formatNumber(minimum, locale),
+                        })}
+                      {inputSettled && validAmount && quote.error && (
+                        <>
+                          <span>
+                            {t(
+                              quote.error.message,
+                              quote.error instanceof ApiError ? quote.error.params : undefined,
+                            )}
+                          </span>
+                          <Button
+                            variant="ghost"
+                            onClick={() => void quote.refetch()}
+                            busy={quote.isFetching}
+                          >
+                            {t('Try again')}
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                    <div className="quote-request">
+                      <span>{t('Balance increase')}</span>
+                      <span>
+                        {validAmount ? formatNumber(numericAmount, locale) : '—'}{' '}
+                        {info.data.request_amount_unit || ''}
+                      </span>
+                    </div>
+                    <small>
+                      {t(
+                        'The server quote shows the payment amount. Your wallet receives the recharge amount shown above after payment is confirmed.',
+                      )}
+                    </small>
+                  </section>
+                  <Button type="submit" busy={pay.isPending} disabled={!quoteReady || !!checkout}>
+                    {t('Confirm and continue to payment')}
                   </Button>
-                  {redeem.error && <ErrorState error={redeem.error} />}
                 </form>
-              </Card>
-            )}
-          </div>
-        </div>
+              )}
+              {products.map((product) => (
+                <div className="product-option" key={product.productId}>
+                  <div>
+                    <strong>{product.name}</strong>
+                    <p className="muted">{formatMoney(product.price, product.currency, locale)}</p>
+                    <p className="muted">
+                      {t('Balance increase')}: {formatBalance(product.quota, site.data, locale)}
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    disabled={!!checkout}
+                    busy={pay.isPending}
+                    onClick={() => confirmCheckout({ product_id: product.productId })}
+                  >
+                    {t('Confirm and continue to payment')}
+                  </Button>
+                </div>
+              ))}
+              {pay.error && <ErrorState error={pay.error} />}
+            </>
+          )}
+          {showRedeem && (
+            <form
+              className="wallet-redeem"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (code.trim()) redeem.mutate()
+              }}
+            >
+              <Field label={t('Redemption code')}>
+                <Input
+                  autoComplete="off"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  required
+                />
+              </Field>
+              <Button type="submit" busy={redeem.isPending} disabled={!code.trim()}>
+                {t('Redeem code')}
+              </Button>
+              {redeem.error && <ErrorState error={redeem.error} />}
+            </form>
+          )}
+        </Card>
       )}
       <CheckoutDialog
         checkout={checkout}

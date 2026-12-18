@@ -112,11 +112,13 @@ it('migrates a legacy Traditional Chinese alias before the deployment default', 
   await waitFor(() => expect(language.resolvedLanguage).toBe('zh-TW'))
 })
 
-it('uses navigator.language when the preferred language list is empty', async () => {
+it('starts in Chinese without a browser preference list or a configured default', async () => {
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue([])
-  vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-CN')
+  vi.spyOn(navigator, 'language', 'get').mockReturnValue('en-US')
   const { default: language } = await import('../index')
   await waitFor(() => expect(language.resolvedLanguage).toBe('zh'))
+  expect(language.t('AI model platform')).toBe('AI 模型平台')
+  expect(document.documentElement.lang).toBe('zh-CN')
 })
 
 it('keeps the explicit deployment default ahead of a supported browser preference', async () => {

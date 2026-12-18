@@ -3,7 +3,7 @@
   min-height: 30px;
   font-size: 11px;
   gap: 5px;
-  color: var(--accent);
+  color: var(--accent-hover);
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -27,7 +27,7 @@
   flex-shrink: 0;
   border-radius: 13px;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-hover);
 }
 .checkin-summary {
   display: grid;
@@ -80,7 +80,7 @@
   font-size: 13px;
 }
 .checkin-award {
-  color: var(--accent);
+  color: var(--accent-hover);
 }
 .checkin-toast {
   position: fixed;
@@ -99,7 +99,7 @@
   font-size: 13px;
 }
 .checkin-toast > svg {
-  color: var(--accent);
+  color: var(--accent-hover);
   flex-shrink: 0;
 }
 .sidebar-checkin-shortcut.button {

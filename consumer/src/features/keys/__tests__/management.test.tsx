@@ -123,7 +123,7 @@ it('keeps setup in the page actions and search options together so keys follow t
   const setup = within(heading).getByRole('button', { name: 'Addresses and setup' })
   expect(within(heading).getByRole('button', { name: 'Create a key' })).toBeEnabled()
   const search = screen.getByRole('search', { name: 'Search keys' })
-  expect(within(search).getByRole('textbox', { name: 'Search keys' })).toBeVisible()
+  expect(within(search).getByRole('searchbox', { name: 'Search keys' })).toBeVisible()
   expect(within(search).getByRole('checkbox', { name: 'Exact name match' })).toBeVisible()
   const user = userEvent.setup()
   await user.click(setup)
@@ -249,16 +249,34 @@ it('prevents another key reveal until the requested secret finishes loading', as
   expect(fetch.mock.calls.filter(([path]) => path.endsWith('/key'))).toHaveLength(1)
 })
 
-it('shows a search-specific empty state instead of the first-key onboarding prompt', async () => {
+it('offers setup and creation without empty search or pagination before the first key', async () => {
   await renderKeys(<KeysPage />, async () =>
     Response.json({ success: true, data: { items: [], total: 0, page: 1, page_size: 12 } }),
   )
+  expect(await screen.findByText('Your first connection starts here')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Create a key' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Addresses and setup' })).toBeVisible()
+  expect(screen.queryByRole('search', { name: 'Search keys' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument()
+})
+
+it('shows a search-specific empty state instead of the first-key onboarding prompt', async () => {
+  await renderKeys(<KeysPage />, async (url) => {
+    const items = url.searchParams.get('keyword') ? [] : [key]
+    return Response.json({
+      success: true,
+      data: { items, total: items.length, page: 1, page_size: 12 },
+    })
+  })
   const user = userEvent.setup()
-  await screen.findByRole('textbox', { name: 'Search keys' })
-  await user.type(screen.getByRole('textbox', { name: 'Search keys' }), 'missing')
+  await screen.findByRole('searchbox', { name: 'Search keys' })
+  await user.type(screen.getByRole('searchbox', { name: 'Search keys' }), 'missing')
   await user.click(screen.getByRole('button', { name: 'Search' }))
   expect(await screen.findByText('No keys found')).toBeVisible()
   expect(screen.getByText('Try another key name.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Clear search' }))
+  expect(await screen.findByText('Synthetic app')).toBeVisible()
+  expect(screen.getByRole('searchbox', { name: 'Search keys' })).toHaveFocus()
 })
 
 it('shows used, remaining and total key budget with an accessible remaining progress bar', async () => {
@@ -308,11 +326,15 @@ it('edits remaining quota and previews used plus remaining as the total', async 
 })
 
 it('uses substring name search by default and exact mode without wildcards', async () => {
-  const fetch = await renderKeys(<KeysPage />, async () =>
-    Response.json({ success: true, data: { items: [], total: 0 } }),
-  )
+  const fetch = await renderKeys(<KeysPage />, async (url) => {
+    const items = url.searchParams.get('keyword') ? [] : [key]
+    return Response.json({
+      success: true,
+      data: { items, total: items.length, page: 1, page_size: 12 },
+    })
+  })
   const user = userEvent.setup()
-  await user.type(await screen.findByRole('textbox', { name: 'Search keys' }), 'app')
+  await user.type(await screen.findByRole('searchbox', { name: 'Search keys' }), 'app')
   await user.click(screen.getByRole('button', { name: 'Search' }))
   await waitFor(() =>
     expect(
@@ -375,11 +397,15 @@ it('excludes image models from chat examples and requires an explicit supported 
 })
 
 it('rejects short partial terms and raw wildcards before issuing a search', async () => {
-  const fetch = await renderKeys(<KeysPage />, async () =>
-    Response.json({ success: true, data: { items: [], total: 0 } }),
-  )
+  const fetch = await renderKeys(<KeysPage />, async (url) => {
+    const items = url.searchParams.get('keyword') ? [] : [key]
+    return Response.json({
+      success: true,
+      data: { items, total: items.length, page: 1, page_size: 12 },
+    })
+  })
   const user = userEvent.setup()
-  const search = await screen.findByRole('textbox', { name: 'Search keys' })
+  const search = await screen.findByRole('searchbox', { name: 'Search keys' })
   await user.type(search, 'a')
   await user.click(screen.getByRole('button', { name: 'Search' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Use at least two characters')

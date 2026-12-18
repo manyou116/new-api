@@ -1,14 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
-import { RefreshCw, Search } from 'lucide-react'
+import { ArrowUpRight, CalendarRange, Info, RefreshCw, SearchX } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
   Badge,
   Button,
   EmptyState,
   ErrorState,
-  Input,
+  CopyButton,
+  SearchField,
   LoadingState,
   PageHeader,
 } from '@/components/ui'
@@ -18,6 +19,7 @@ import { useSession } from '@/lib/session'
 import { Pagination } from '@/components/pagination'
 import { formatDate, formatNumber } from '@/lib/format'
 import './wallet.css'
+import { PaymentBrand } from './PaymentMethods'
 import { PaymentReturnStatus } from './PaymentReturnStatus'
 import { OrderDateFilter, orderDateBounds, orderDatePreset } from './OrderDateFilter'
 
@@ -42,6 +44,15 @@ export default function OrdersPage() {
   const [pageSize, setPageSize] = useState(15)
   const [search, setSearch] = useState('')
   const [keyword, setKeyword] = useState('')
+  const paymentNames = new Map([
+    ['alipay', t('Alipay')],
+    ['wxpay', t('WeChat Pay')],
+    ['balance', t('Wallet balance')],
+    ['stripe', 'Stripe'],
+    ['creem', 'Creem'],
+    ['waffo', 'Waffo'],
+    ['waffo_pancake', 'Waffo Pancake'],
+  ])
   const [dates, setDates] = useState(() => orderDatePreset('last30'))
   const { start, end } = orderDateBounds(dates)
   const rangeParams = `start_timestamp=${start}&end_timestamp=${end}`
@@ -59,21 +70,41 @@ export default function OrdersPage() {
         { signal },
       ),
   })
+  function updateSearch(value: string) {
+    setSearch(value)
+    if (!value && keyword) {
+      setKeyword('')
+      setPage(1)
+    }
+  }
   return (
-    <div className="page-stack">
+    <div className="page-stack page-compact orders-page">
       <PaymentReturnStatus />
       <PageHeader
-        eyebrow={t('YOUR RECORDS')}
+        compact
         title={t('Payment records')}
-        description={t('Only completed payments are shown.')}
+        description={
+          <span className="order-caption">
+            <span>{t('Only completed payments are shown.')}</span>
+            <span className="order-filter-dates" aria-live="polite">
+              <CalendarRange size={15} aria-hidden />
+              {new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).formatRange(
+                new Date(start * 1000),
+                new Date(end * 1000 - 1),
+              )}
+            </span>
+          </span>
+        }
         actions={
           <Button
             variant="secondary"
+            aria-label={t('Refresh')}
+            showTooltip
             onClick={() => void orders.refetch()}
             busy={orders.isFetching}
           >
-            {!orders.isFetching && <RefreshCw size={16} aria-hidden="true" />}
-            {t('Refresh')}
+            <RefreshCw size={16} aria-hidden />
+            <span className="order-refresh-label">{t('Refresh')}</span>
           </Button>
         }
       />
@@ -93,36 +124,37 @@ export default function OrdersPage() {
             setPage(1)
           }}
         >
-          <Input
-            type="search"
-            aria-label={t('Search orders')}
+          <SearchField
+            label={t('Search orders')}
             placeholder={t('Search by order number')}
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onValueChange={updateSearch}
           />
-          <Button variant="secondary" type="submit" aria-label={t('Search')} title={t('Search')}>
-            <Search size={17} aria-hidden="true" />
+          <Button variant={search ? 'primary' : 'ghost'} type="submit">
+            {t('Search')}
           </Button>
         </form>
-        <div className="order-filter-dates muted" aria-live="polite">
-          {t('{{from}} to {{through}}', { from: dates.from, through: dates.through })}
-        </div>
       </div>
-      <p className="muted">
-        {t(
-          'This list shows payment records returned by the server, including wallet recharges and recorded plan payments. Check plan history for activated allowances.',
-        )}{' '}
-        <Link to="/plans" className="text-link">
-          {t('View plans')}
-        </Link>
-      </p>
       {orders.isPending && <LoadingState />}
       <div role="status" className="query-status" data-testid="orders-page-status">
         {orders.isPlaceholderData ? t('Loading…') : null}
       </div>
       {orders.error && <ErrorState error={orders.error} retry={() => void orders.refetch()} />}
-      {orders.data?.items.length === 0 && (
+      {!orders.error && orders.data?.items.length === 0 && (
         <EmptyState
+          illustration={!keyword}
+          icon={SearchX}
+          action={
+            keyword ? (
+              <Button variant="secondary" onClick={() => updateSearch('')}>
+                {t('Clear filters')}
+              </Button>
+            ) : (
+              <Link to="/wallet" className="button button-secondary">
+                {t('My wallet')}
+              </Link>
+            )
+          }
           title={keyword ? t('No matching payments') : t('No payment records yet')}
           description={
             keyword
@@ -136,23 +168,39 @@ export default function OrdersPage() {
           <table className="consumer-table">
             <thead>
               <tr>
-                <th>{t('Order')}</th>
-                <th>{t('Order date')}</th>
-                <th>{t('Payment method')}</th>
-                <th>{t('Payment amount')}</th>
-                <th>{t('Status')}</th>
+                <th scope="col">{t('Order')}</th>
+                <th scope="col">{t('Order date')}</th>
+                <th scope="col">{t('Payment method')}</th>
+                <th scope="col">{t('Payment amount')}</th>
+                <th scope="col">{t('Status')}</th>
               </tr>
             </thead>
             <tbody>
               {orders.data.items.map((order) => (
                 <tr key={order.id}>
-                  <td>
-                    <code>{order.trade_no}</code>
+                  <td data-label={t('Order')}>
+                    <div className="order-number">
+                      <code>{order.trade_no}</code>
+                      {order.trade_no && (
+                        <CopyButton
+                          iconOnly
+                          value={order.trade_no}
+                          label={t('Copy order number')}
+                        />
+                      )}
+                    </div>
                   </td>
-                  <td>{formatDate(order.create_time, locale)}</td>
-                  <td>{order.payment_method}</td>
-                  <td>{formatNumber(order.money, locale)}</td>
-                  <td>
+                  <td data-label={t('Order date')}>{formatDate(order.create_time, locale)}</td>
+                  <td data-label={t('Payment method')}>
+                    <span className="order-payment">
+                      <PaymentBrand method={order.payment_method} />
+                      {paymentNames.get(order.payment_method) ?? order.payment_method}
+                    </span>
+                  </td>
+                  <td data-label={t('Payment amount')}>
+                    <strong>{formatNumber(order.money, locale)}</strong>
+                  </td>
+                  <td data-label={t('Status')}>
                     <Badge>{t(order.status)}</Badge>
                   </td>
                 </tr>
@@ -161,8 +209,10 @@ export default function OrdersPage() {
           </table>
         </div>
       )}
-      <p className="muted">{t('Payment amounts use each provider’s checkout currency.')}</p>
-      {orders.data && (
+      {!!orders.data?.items.length && (
+        <p className="muted">{t('Payment amounts use each provider’s checkout currency.')}</p>
+      )}
+      {orders.data && (orders.data.total > 0 || page > 1) && (
         <Pagination
           page={page}
           pageSize={pageSize}
@@ -174,6 +224,17 @@ export default function OrdersPage() {
           }}
         />
       )}
+      <p className="muted order-note">
+        <Info size={15} aria-hidden />
+        <span>
+          {t(
+            'This list shows payment records returned by the server, including wallet recharges and recorded plan payments. Check plan history for activated allowances.',
+          )}{' '}
+          <Link to="/plans" className="text-link">
+            {t('View plans')} <ArrowUpRight size={13} aria-hidden />
+          </Link>
+        </span>
+      </p>
     </div>
   )
 }

@@ -55,6 +55,7 @@ it.each([true, false])(
           success: true,
           data: {
             enable_online_topup: true,
+            enable_redemption: true,
             enable_waffo_topup: true,
             pay_methods: [
               { type: 'alipay', name: 'Alipay' },
@@ -126,6 +127,12 @@ it.each([true, false])(
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     expect(screen.queryByText('Next reset')).not.toBeInTheDocument()
     expect(fetcher.mock.calls.some(([path]) => path === '/api/subscription/plans')).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'Hide amounts' }))
+    expect(screen.getByText('••••••')).toBeVisible()
+    expect(screen.getByRole('link', { name: /TOTAL USAGE/ })).toHaveTextContent('••••')
+    await user.click(screen.getByRole('button', { name: 'Show amounts' }))
+    expect(screen.queryByText('••••••')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /TOTAL USAGE/ })).not.toHaveTextContent('••••')
     expect(alipay).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByRole('combobox', { name: 'Payment method' })).not.toBeInTheDocument()
     expect(
@@ -135,6 +142,12 @@ it.each([true, false])(
     ).toBeVisible()
     expect(fetcher.mock.calls.filter(([path]) => path.endsWith('/pay'))).toHaveLength(0)
     expect(screen.queryByRole('button', { name: '1' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Redemption code' }))
+    expect(screen.getByRole('textbox', { name: 'Redemption code' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Confirm and continue to payment' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Add balance' }))
+    expect(screen.getByRole('button', { name: 'Alipay' })).toHaveAttribute('aria-pressed', 'true')
+    expect(window.open).not.toHaveBeenCalled()
     const quoteSummary = screen.getByText('Quoted payment amount')
     const balanceLabel = screen.getByText('Balance increase')
     holdQuote = true

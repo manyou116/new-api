@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BookOpen } from 'lucide-react'
+import { BookOpen, ChevronDown, Terminal } from 'lucide-react'
 import { SearchSelect } from '@/components/search-select'
 import { useTranslation } from 'react-i18next'
 import { Button, CopyButton, Modal, LoadingState, ErrorState } from '@/components/ui'
@@ -54,18 +54,23 @@ export function IntegrationGuide() {
         <BookOpen size={16} aria-hidden />
         {t('Addresses and setup')}
       </Button>
-      <Modal open={open} onClose={() => setOpen(false)} title={t('Connect your AI tools')}>
-        <div className="stack">
-          <p className="muted">{t('Choose an address or import a key into CC Switch.')}</p>
+      <Modal
+        className="key-setup-dialog"
+        open={open}
+        onClose={() => setOpen(false)}
+        title={t('Connect your AI tools')}
+        description={t('Choose an address or import a key into CC Switch.')}
+      >
+        <div className="stack key-integration">
           {site.isPending && <LoadingState />}
           {site.error && <ErrorState error={site.error} retry={() => void site.refetch()} />}
           <APIAddressSelector />
-          <p className="muted">
+          <p className="field-hint">
             {t(
               'Use this base URL in an OpenAI-compatible app. Store your API key in NEW_API_KEY and replace YOUR_MODEL with a model supported by your key’s service group.',
             )}
           </p>
-          <div className="row">
+          <div className="row key-endpoint">
             <div className="grow">
               <span className="field-label">{t('API base URL')}</span>
               <code className="secret-code">{endpoint}</code>
@@ -98,12 +103,18 @@ export function IntegrationGuide() {
               'Choose the same service group as your API key. This chat example excludes image and task models; use their documented endpoints instead.',
             )}
           </p>
-          <details>
-            <summary>{t('Try a request')}</summary>
-            <pre className="code-block">
-              <code>{command}</code>
-            </pre>
-            <CopyButton value={command} />
+          <details className="key-options">
+            <summary>
+              <Terminal aria-hidden size={16} />
+              {t('Try a request')}
+              <ChevronDown aria-hidden size={16} />
+            </summary>
+            <div className="key-sample">
+              <pre className="code-block">
+                <code>{command}</code>
+              </pre>
+              <CopyButton value={command} />
+            </div>
           </details>
           {session.user && session.user.role >= 10 && (
             <p className="field-hint">

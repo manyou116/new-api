@@ -259,3 +259,21 @@ it('updates the visible brand and page metadata together when administrator sett
     icon.remove()
   }
 })
+
+it('loads the fallback icon from the consumer asset directory when there is no site logo', () => {
+  const icon = document.createElement('link')
+  icon.rel = 'icon'
+  document.head.append(icon)
+  const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } })
+  try {
+    render(
+      <QueryClientProvider client={client}>
+        <SiteMetadata />
+      </QueryClientProvider>,
+    )
+    expect(icon.getAttribute('href')).toBe('/_factory/favicon.svg')
+  } finally {
+    icon.remove()
+    client.clear()
+  }
+})

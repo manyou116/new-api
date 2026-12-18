@@ -5,6 +5,15 @@
 .active-plan-summary > h2 {
   font-size: 18px;
 }
+.active-plan-summary > p {
+  font-size: 13px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.active-plan-list:empty {
+  display: none;
+}
 .active-plan-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));

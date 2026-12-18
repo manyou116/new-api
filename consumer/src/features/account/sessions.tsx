@@ -2,22 +2,17 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Laptop } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import {
-  Badge,
-  Button,
-  Card,
-  ConfirmDialog,
-  EmptyState,
-  ErrorState,
-  LoadingState,
-} from '@/components/ui'
+import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, LoadingState } from '@/components/ui'
 import { clearAuth } from '@/lib/auth-state'
 import { request } from '@/lib/api'
 import { useSession, type LoginSession } from '@/lib/session'
-import { formatDate } from '@/lib/format'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatDate, formatNumber } from '@/lib/format'
+import { AccountSection } from './AccountSection'
 
 export function AccountSessions() {
   const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const session = useSession()
   const [revoke, setRevoke] = useState<LoginSession | 'others' | null>(null)
   const sessions = useQuery({
@@ -40,11 +35,11 @@ export function AccountSessions() {
     },
   })
   return (
-    <Card className="stack">
-      <div className="row">
-        <Laptop size={22} aria-hidden="true" />
-        <h2>{t('Signed-in devices')}</h2>
-      </div>
+    <AccountSection
+      icon={Laptop}
+      title={t('Signed-in devices')}
+      status={sessions.data && <small>{formatNumber(sessions.data.length, locale)}</small>}
+    >
       <p className="muted">
         {t('Review where your account is signed in. Sign out devices you do not recognize.')}
       </p>
@@ -66,7 +61,7 @@ export function AccountSessions() {
               <div className="stack">
                 <strong>{item.user_agent || t('Unknown device')}</strong>
                 <p className="muted">
-                  {item.ip} · {formatDate(item.last_active_at, i18n.language)}
+                  {item.ip} · {formatDate(item.last_active_at, locale)}
                 </p>
                 {item.current && <Badge>{t('This device')}</Badge>}
               </div>
@@ -103,6 +98,6 @@ export function AccountSessions() {
         description={t('This device will need to sign in again to access your account.')}
         busy={remove.isPending}
       />
-    </Card>
+    </AccountSection>
   )
 }

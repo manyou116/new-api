@@ -1,21 +1,28 @@
 import { Activity } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { formatDate, formatNumber } from '@/lib/format'
+import { formatDate, formatDurationParts, formatNumber } from '@/lib/format'
 import { toIntlLocale } from '@/i18n/languages'
 import { Button } from '@/components/ui'
 import {
   performanceMetrics,
-  formatPerformanceValue,
   performanceValue,
   useModelMetrics,
   type PerformanceSample,
 } from './performance'
 import { PerformanceTrend } from './PerformanceTrend'
 
-export function PerformanceValues(props: { sample?: PerformanceSample; compact?: boolean }) {
+export function PerformanceValues(props: {
+  sample?: PerformanceSample
+  compact?: boolean
+  image?: boolean
+}) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const metrics = props.compact ? performanceMetrics.slice(0, 2) : performanceMetrics
+  const metrics = props.compact
+    ? performanceMetrics.filter(
+        ({ key }) => key === 'success_rate' || key === (props.image ? 'avg_latency_ms' : 'avg_tps'),
+      )
+    : performanceMetrics
   return (
     <dl className="model-health-stats">
       {metrics.map((metric) => {
@@ -24,8 +31,12 @@ export function PerformanceValues(props: { sample?: PerformanceSample; compact?:
           <div key={metric.key}>
             <dt>{t(metric.label)}</dt>
             <dd>
-              {value === null || metric.key === 'avg_ttft_ms' || metric.key === 'avg_latency_ms' ? (
-                formatPerformanceValue(value, metric.key, locale)
+              {metric.unit === 'ms' ? (
+                formatDurationParts(value, locale).map((part, index) =>
+                  part.type === 'unit' ? <small key={index}>{part.value}</small> : part.value,
+                )
+              ) : value === null ? (
+                '—'
               ) : (
                 <>
                   <span>{formatNumber(Math.round(value * 100) / 100, locale)}</span>{' '}
@@ -46,6 +57,7 @@ export function ModelHealth(props: {
   group: string
   expanded?: boolean
   summaryOnly?: boolean
+  image?: boolean
 }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
@@ -83,6 +95,7 @@ export function ModelHealth(props: {
       <PerformanceValues
         sample={metrics.error ? undefined : group}
         compact={!props.expanded && !props.summaryOnly}
+        image={props.image}
       />
       {props.summaryOnly && group && (
         <p className="model-health-note muted">

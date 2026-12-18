@@ -157,9 +157,28 @@ it('finds model capabilities and ignores whitespace around a pasted search', asy
   await renderExplore()
   const user = userEvent.setup()
   await screen.findByRole('heading', { name: 'Chat 1' })
+  expect(screen.getByRole('heading', { name: 'Models and pricing' })).toBeVisible()
+  expect(screen.queryByText('No model description has been provided.')).not.toBeInTheDocument()
   await user.type(screen.getByRole('searchbox', { name: 'Search models' }), '  illustration  ')
   expect(await screen.findByRole('heading', { name: 'Image model' })).toBeVisible()
   expect(screen.queryByRole('heading', { name: 'Chat 1' })).not.toBeInTheDocument()
+  const image = screen.getByRole('article', { name: 'Image model' })
+  expect(within(image).getByText('Total latency')).toBeVisible()
+  expect(within(image).queryByText('Token speed (TPS)')).not.toBeInTheDocument()
+})
+
+it('can clear an empty search without leaving the selected service group', async () => {
+  await renderExplore('/?group=premium')
+  const user = userEvent.setup()
+  const search = await screen.findByRole('searchbox', { name: 'Search models' })
+  await screen.findByRole('heading', { name: 'Premium model' })
+  await user.type(search, 'unknown')
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(search).toHaveFocus()
+  expect(search).toHaveValue('')
+  expect(screen.getByRole('heading', { name: 'Premium model' })).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'Chat 1' })).not.toBeInTheDocument()
+  expect(screen.getByText('Token speed (TPS)')).toBeVisible()
 })
 
 it('shows service groups without opening a selector and supports direct keyboard selection', async () => {
@@ -278,6 +297,11 @@ it('opens the requested permitted model after catalog loading and keeps a closed
   await renderExplore('/?model=Image+model&group=default')
   const user = userEvent.setup()
   const dialog = await screen.findByRole('dialog', { name: 'Image model' })
+  await user.click(within(dialog).getByRole('button', { name: 'Copy model name' }))
+  expect(await navigator.clipboard.readText()).toBe('Image model')
+  expect(
+    within(dialog).queryByText('No model description has been provided.'),
+  ).not.toBeInTheDocument()
   expect(within(dialog).getByRole('link', { name: /Create an image/ })).toHaveAttribute(
     'href',
     '/studio?group=default&model=Image+model',
@@ -300,8 +324,11 @@ it.each(['Missing model'])(
 it('closes model details on service plan change and accepts a subsequent URL intent', async () => {
   const router = await renderExplore('/?model=Image+model&group=default')
   const user = userEvent.setup()
-  await screen.findByRole('dialog', { name: 'Image model' })
+  const initialDialog = await screen.findByRole('dialog', { name: 'Image model' })
+  await waitFor(() => expect(initialDialog).toHaveFocus())
+  expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   await user.keyboard('{Escape}')
+  await waitFor(() => expect(initialDialog).not.toBeInTheDocument())
   await user.click(
     within(screen.getByRole('group', { name: 'Service plan' })).getByRole('button', {
       name: /premium/,

@@ -49,6 +49,9 @@ it('rejects a whitespace-only nickname and saves a corrected trimmed name', asyn
     </I18nextProvider>,
   )
   const user = userEvent.setup()
+  const edit = await screen.findByText('Edit profile')
+  expect(edit.closest('details')).not.toHaveAttribute('open')
+  await user.click(edit)
   const name = await screen.findByRole('textbox', { name: 'What should we call you?' })
   await user.clear(name)
   await user.type(name, '   ')

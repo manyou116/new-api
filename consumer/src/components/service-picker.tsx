@@ -29,6 +29,11 @@ export function supportsKind(
       ['openai', 'anthropic', 'gemini'].includes(e) || (kind === 'text' && e === 'openai-response'),
   )
 }
+export function modelCategory(model: PricingModel) {
+  if (supportsKind(model, 'image')) return 'image'
+  return supportsKind(model, 'chat') ? 'chat' : 'other'
+}
+
 export function ServicePicker(props: {
   kind?: 'chat' | 'image' | 'all'
   model: string

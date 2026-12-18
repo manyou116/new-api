@@ -215,6 +215,7 @@ function CheckinSession(props: { children: ReactNode }) {
             variant="ghost"
             className="icon-button"
             aria-label={t('Close')}
+            showTooltip
             onClick={() => setNoticeQuota(null)}
           >
             <X size={16} aria-hidden />
@@ -262,7 +263,7 @@ export function CheckinButton(props: {
       variant="ghost"
       className={`checkin-button ${props.className || ''}`}
       aria-label={label}
-      title={label}
+      showTooltip={props.compact || props.iconOnly}
       busy={checkin.busy}
       onClick={checkin.activate}
     >

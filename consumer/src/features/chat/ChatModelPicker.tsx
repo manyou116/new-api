@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Check, ChevronDown, Layers3, Search, Sparkles } from 'lucide-react'
+import { Check, ChevronDown, Layers3 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Button, EmptyState, Input, LoadingState, Modal } from '@/components/ui'
+import { Button, EmptyState, SearchField, LoadingState, Modal } from '@/components/ui'
 import { ModelPrice } from '@/components/model-price'
 import { supportsKind } from '@/components/service-picker'
 import { useCatalog } from '@/lib/catalog'
@@ -44,7 +44,7 @@ export function ChatModelPicker(props: {
           setOpen(true)
         }}
       >
-        <Sparkles size={18} aria-hidden />
+        <span className="chat-model-emblem" aria-hidden />
         <span className="chat-model-trigger-copy">
           <strong>{selected?.model_name || t('Choose a model')}</strong>
           <span>
@@ -93,16 +93,12 @@ export function ChatModelPicker(props: {
             ))}
           </section>
           <section className="chat-model-options" aria-label={t('Chat models')}>
-            <div className="chat-model-search">
-              <Search size={16} aria-hidden />
-              <Input
-                aria-label={t('Search chat models')}
-                placeholder={t('Search chat models')}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                disabled={props.disabled}
-              />
-            </div>
+            <SearchField
+              label={t('Search chat models')}
+              value={search}
+              onValueChange={setSearch}
+              disabled={props.disabled}
+            />
             <div className="chat-model-results">
               {catalog.isPending ? (
                 <LoadingState />

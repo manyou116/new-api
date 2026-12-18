@@ -1,4 +1,5 @@
 import { Dialog } from '@base-ui/react/dialog'
+import { Tooltip } from '@base-ui/react/tooltip'
 import { Select as SelectPrimitive } from '@base-ui/react/select'
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
 import {
@@ -8,11 +9,15 @@ import {
   Copy,
   LoaderCircle,
   Minus,
+  Search,
   Sparkles,
   X,
 } from 'lucide-react'
 import {
+  useEffect,
   useId,
+  useRef,
+  type RefObject,
   cloneElement,
   isValidElement,
   type ReactElement,
@@ -20,19 +25,47 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type HTMLAttributes,
-  type InputHTMLAttributes,
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+
+/** Keep the control itself as the trigger so keyboard focus and layout stay intact. */
+export function ActionTooltip(props: {
+  label: string
+  children: ReactElement
+  side?: 'top' | 'right'
+  disabled?: boolean
+}) {
+  if (props.disabled) return props.children
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger render={props.children} delay={380} />
+      <Tooltip.Portal>
+        <Tooltip.Positioner
+          className="action-tooltip-positioner"
+          side={props.side ?? 'top'}
+          sideOffset={8}
+          collisionPadding={10}
+        >
+          <Tooltip.Popup role="tooltip" className="action-tooltip">
+            {props.label}
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  )
+}
 
 export function Button(
   props: ButtonHTMLAttributes<HTMLButtonElement> & {
     variant?: 'primary' | 'secondary' | 'ghost' | 'danger'
     busy?: boolean
+    showTooltip?: boolean
   },
 ) {
-  const { variant = 'primary', busy, className = '', children, ...rest } = props
-  return (
+  const { showTooltip, variant = 'primary', busy, className = '', children, ...rest } = props
+  const tooltip = showTooltip && props['aria-label']
+  const button = (
     <button
       {...rest}
       type={props.type || 'button'}
@@ -40,13 +73,82 @@ export function Button(
       aria-busy={busy || undefined}
       className={`button button-${variant} ${className}`}
     >
-      {busy && <LoaderCircle className="spin" size={16} aria-hidden />}
-      {children}
+      {busy ? (
+        <>
+          <LoaderCircle className="spin button-loader" size={17} aria-hidden />
+          <span className="button-pending-label">{children}</span>
+        </>
+      ) : (
+        children
+      )}
     </button>
   )
+  return tooltip ? <ActionTooltip label={tooltip}>{button}</ActionTooltip> : button
 }
-export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
+export function Input(props: ComponentProps<'input'>) {
   return <input {...props} className={`input ${props.className || ''}`} />
+}
+export function ClearSearchButton(props: {
+  onClear: () => void
+  input: RefObject<HTMLInputElement | null>
+  disabled?: boolean
+}) {
+  const { t } = useTranslation()
+  return (
+    <Button
+      variant="ghost"
+      className="search-clear"
+      aria-label={t('Clear search')}
+      showTooltip
+      disabled={props.disabled}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => {
+        props.onClear()
+        props.input.current?.focus({ preventScroll: true })
+      }}
+    >
+      <X size={14} aria-hidden />
+    </Button>
+  )
+}
+
+export function SearchField(props: {
+  label: string
+  placeholder?: string
+  value: string
+  onValueChange: (value: string) => void
+  disabled?: boolean
+  ref?: RefObject<HTMLInputElement | null>
+}) {
+  const ownRef = useRef<HTMLInputElement>(null)
+  const input = props.ref ?? ownRef
+  return (
+    <div className="search-field">
+      <Search size={17} aria-hidden />
+      <Input
+        ref={input}
+        type="search"
+        aria-label={props.label}
+        placeholder={props.placeholder ?? props.label}
+        value={props.value}
+        disabled={props.disabled}
+        onChange={(event) => props.onValueChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !props.value || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          event.stopPropagation()
+          props.onValueChange('')
+        }}
+      />
+      {props.value && (
+        <ClearSearchButton
+          input={input}
+          disabled={props.disabled}
+          onClear={() => props.onValueChange('')}
+        />
+      )}
+    </div>
+  )
 }
 export function Select(props: {
   value: string | number
@@ -93,7 +195,7 @@ export function Select(props: {
           className="select-positioner"
         >
           <SelectPrimitive.Popup className="select-popup">
-            <SelectPrimitive.List>
+            <SelectPrimitive.List className="select-list">
               {items.map((option) => (
                 <SelectPrimitive.Item
                   key={option.value}
@@ -102,7 +204,7 @@ export function Select(props: {
                   className="select-option"
                 >
                   <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
-                  <SelectPrimitive.ItemIndicator>
+                  <SelectPrimitive.ItemIndicator className="option-check">
                     <Check size={16} aria-hidden />
                   </SelectPrimitive.ItemIndicator>
                 </SelectPrimitive.Item>
@@ -187,7 +289,7 @@ export function Badge(props: HTMLAttributes<HTMLSpanElement>) {
 export function PageHeader(props: {
   eyebrow?: string
   title: string
-  description?: string
+  description?: ReactNode
   actions?: ReactNode
   compact?: boolean
 }) {
@@ -243,16 +345,20 @@ export function ErrorState(props: {
   )
 }
 export function EmptyState(props: {
+  icon?: typeof Sparkles
+  illustration?: boolean
   title: string
   description?: string
   action?: ReactNode
   compact?: boolean
 }) {
+  const Icon = props.icon || Sparkles
   return (
     <div className={props.compact ? 'state state-compact' : 'state'}>
-      {!props.compact && (
+      {!props.compact && props.illustration && <span className="empty-illustration" aria-hidden />}
+      {!props.compact && !props.illustration && (
         <span className="empty-icon">
-          <Sparkles aria-hidden />
+          <Icon aria-hidden />
         </span>
       )}
       <h3>{props.title}</h3>
@@ -264,7 +370,8 @@ export function EmptyState(props: {
 export function Modal(props: {
   open: boolean
   onClose: () => void
-  title: string
+  title: ReactNode
+  titleAction?: ReactNode
   description?: string
   children: ReactNode
   className?: string
@@ -272,6 +379,8 @@ export function Modal(props: {
 }) {
   const { t } = useTranslation()
   const id = useId()
+  // Focusing an icon action on open would show its tooltip and consume Escape.
+  const popupRef = useRef<HTMLDivElement>(null)
   return (
     <Dialog.Root
       open={props.open}
@@ -282,13 +391,20 @@ export function Modal(props: {
       <Dialog.Portal>
         <Dialog.Backdrop className={`modal-backdrop ${props.backdropClassName || ''}`} />
         <Dialog.Popup
+          ref={popupRef}
+          initialFocus={props.titleAction ? popupRef : undefined}
           className={`modal ${props.className || ''}`}
           aria-describedby={props.description ? id : undefined}
         >
           <div className="row modal-heading">
             <Dialog.Title>{props.title}</Dialog.Title>
-            <Dialog.Close className="button button-ghost icon-button" aria-label={t('Close')}>
-              <X size={19} />
+            {props.titleAction}
+            <Dialog.Close
+              className="button button-ghost icon-button"
+              aria-label={t('Close')}
+              title={t('Close')}
+            >
+              <X size={17} aria-hidden />
             </Dialog.Close>
           </div>
           {props.description && (
@@ -309,46 +425,70 @@ export function ConfirmDialog(props: {
   title: string
   description?: string
   busy?: boolean
+  confirmVariant?: 'primary' | 'danger'
 }) {
   const { t } = useTranslation()
+  const variant = props.confirmVariant ?? 'danger'
   return (
-    <Modal {...props}>
+    <Modal
+      open={props.open}
+      onClose={props.onClose}
+      description={props.description}
+      className="confirm-dialog"
+      title={
+        <>
+          <span className={`confirm-icon confirm-icon-${variant}`}>
+            <AlertCircle size={19} aria-hidden />
+          </span>
+          {props.title}
+        </>
+      }
+    >
       <div className="dialog-actions">
         <Button variant="secondary" onClick={props.onClose} disabled={props.busy}>
           {t('Cancel')}
         </Button>
-        <Button variant="danger" onClick={props.onConfirm} busy={props.busy}>
+        <Button variant={variant} onClick={props.onConfirm} busy={props.busy}>
           {t('Confirm')}
         </Button>
       </div>
     </Modal>
   )
 }
-export function CopyButton(props: { value: string; label?: string }) {
+export function CopyButton(props: { value: string; label?: string; iconOnly?: boolean }) {
   const { t } = useTranslation()
-  const [copiedValue, setCopiedValue] = useState<string | null>(null)
-  const copied = copiedValue === props.value
-  const [error, setError] = useState(false)
+  const [result, setResult] = useState<{ value: string; ok: boolean } | null>(null)
+  const current = result?.value === props.value ? result : null
+  const copied = current?.ok
+  const label = copied ? t('Copied') : props.label || t('Copy')
+  useEffect(() => {
+    if (!result?.ok) return
+    const timeout = window.setTimeout(() => setResult(null), 2200)
+    return () => window.clearTimeout(timeout)
+  }, [result])
   return (
-    <span className="copy-control">
+    <span className={props.iconOnly ? 'copy-control copy-icon-only' : 'copy-control'}>
       <Button
         variant="ghost"
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(props.value)
-            setCopiedValue(props.value)
-            setError(false)
+            setResult({ value: props.value, ok: true })
           } catch {
-            setCopiedValue(null)
-            setError(true)
+            setResult({ value: props.value, ok: false })
           }
         }}
-        aria-label={copied ? t('Copied') : props.label || t('Copy')}
+        aria-label={label}
+        showTooltip={props.iconOnly}
+        data-copied={copied || undefined}
       >
-        {copied ? <Check size={16} /> : <Copy size={16} />}
-        {props.label || (copied ? t('Copied') : t('Copy'))}
+        {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
+        {!props.iconOnly && (props.label || label)}
       </Button>
-      {error && (
+      <span className="sr-only" aria-live="polite">
+        {copied ? t('Copied') : null}
+      </span>
+      {current && !current.ok && (
         <span role="alert" className="field-error">
           {t('Copy failed. Select and copy the text manually.')}
         </span>

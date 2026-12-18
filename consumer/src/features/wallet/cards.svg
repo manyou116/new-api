@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120" fill="none">
+  <defs>
+    <linearGradient id="gold" x2=".8" y2="1">
+      <stop stop-color="#ecd19a"/><stop offset=".23" stop-color="#fff0c9"/><stop offset=".57" stop-color="#d5a269"/><stop offset="1" stop-color="#966241"/>
+    </linearGradient>
+    <linearGradient id="jade" x2=".55" y2="1">
+      <stop stop-color="#dcf0dd"/><stop offset="1" stop-color="#769e8e"/>
+    </linearGradient>
+    <linearGradient id="ink" x2="1" y2=".48">
+      <stop stop-color="#4b5967"/><stop offset=".54" stop-color="#293847"/><stop offset="1" stop-color="#253040"/>
+    </linearGradient>
+    <linearGradient id="foil" x2=".8" y2="1">
+      <stop stop-color="#edc784"/><stop offset=".3" stop-color="#fff6d5"/><stop offset=".52" stop-color="#c19050"/><stop offset=".82" stop-color="#fbdb92"/><stop offset="1" stop-color="#ffebbf"/>
+    </linearGradient>
+    <rect id="card" width="104" height="65" rx="10"/>
+    <ellipse id="ring" cx="75" cy="33" rx="11" ry="23"/>
+  </defs>
+  <g transform="translate(35 39) rotate(-18)">
+    <use href="#card" fill="url(#gold)" stroke="#bb955e"/>
+    <path d="M12 10h22" stroke="#fff5ce" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(46 30) rotate(-5)">
+    <use href="#card" fill="url(#jade)" stroke="#7ea795"/>
+    <rect x="2" y="2" width="100" height="61" rx="8" stroke="white" opacity=".65"/>
+  </g>
+  <g transform="translate(58 33) rotate(9)">
+    <use href="#card" y="2" fill="#192638"/>
+    <use href="#card" fill="url(#ink)" stroke="#192a39"/>
+    <rect x="2" y="2" width="100" height="61" rx="8" stroke="#d0e2f5" opacity=".26"/>
+    <rect x="12" y="13" width="19" height="14" rx="3" fill="url(#foil)" stroke="#e8c998"/>
+    <path d="M12 20h6m7 0h6m-13-7v14m7-14v14" stroke="#996339" stroke-width=".8"/>
+    <path d="M13 44h24m-24 6h17" stroke="url(#foil)" stroke-width="2.4" stroke-linecap="round"/>
+    <g stroke="url(#foil)" stroke-width="1.2">
+      <use href="#ring"/><use href="#ring" transform="rotate(45 75 33)"/>
+      <use href="#ring" transform="rotate(90 75 33)"/><use href="#ring" transform="rotate(135 75 33)"/>
+    </g>
+    <path d="M75 26q0 7-7 7 7 0 7 7 0-7 7-7-7 0-7-7Z" fill="url(#foil)"/>
+  </g>
+  <path d="M164 11q0 10-10 10 10 0 10 10 0-10 10-10-10 0-10-10Z" fill="#e3ac67"/>
+  <circle cx="34" cy="78" r="2.7" fill="#87ae99"/><circle cx="178" cy="36" r="2" fill="#d59674"/>
+</svg>

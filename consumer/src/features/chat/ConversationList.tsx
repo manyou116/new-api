@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MessageCircle, PencilLine, Search, Trash2 } from 'lucide-react'
-import { Button, Input } from '@/components/ui'
+import { MessageCircle, PencilLine, Trash2 } from 'lucide-react'
+import { Button, SearchField } from '@/components/ui'
 import type { Conversation } from './history'
 
 export function ConversationList(props: {
@@ -23,15 +23,12 @@ export function ConversationList(props: {
   )
   return (
     <div className="chat-history-list">
-      <div className="chat-history-search">
-        <Search size={14} aria-hidden />
-        <Input
-          aria-label={t('Search conversations')}
-          placeholder={t('Search title or message')}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-      </div>
+      <SearchField
+        label={t('Search conversations')}
+        placeholder={t('Search title or message')}
+        value={search}
+        onValueChange={setSearch}
+      />
       {!visible.length && (
         <p role="status" className="muted chat-history-empty">
           {props.conversations.length
@@ -61,6 +58,7 @@ export function ConversationList(props: {
           <Button
             variant="ghost"
             disabled={props.disabled}
+            showTooltip
             aria-label={t('Rename conversation')}
             onClick={() => props.onRename(conversation)}
           >
@@ -69,6 +67,7 @@ export function ConversationList(props: {
           <Button
             variant="ghost"
             disabled={props.disabled}
+            showTooltip
             aria-label={t('Delete conversation')}
             onClick={() => props.onRemove(conversation)}
           >

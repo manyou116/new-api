@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { CardCircuit } from '@/components/card-circuit'
 import { ErrorState, LoadingState } from '@/components/ui'
 import { CatalogProvider, useCatalog } from '@/lib/catalog'
 import { ServiceGroupOptions } from '@/components/service-group-options'
@@ -49,6 +50,7 @@ export function ActivePlanSummary() {
               key={subscription.id}
               aria-label={title || t('Plan #{{id}}', { id: subscription.plan_id })}
             >
+              <CardCircuit />
               <div className="active-plan-heading">
                 <h3>
                   {getPlanAppearance(subscription.plan_id, card_theme) && (

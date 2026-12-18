@@ -39,6 +39,9 @@ export function toSupportedLanguage(
   return languages.find(({ id }) => id === base)?.id
 }
 
+// Keep the initial HTML and runtime in sync before a visitor chooses a language.
+export const defaultLanguage = toSupportedLanguage(process.env.PUBLIC_DEFAULT_LANGUAGE) ?? 'zh'
+
 /** 将界面语言转换为 Intl 支持的 BCP 47 标签，未知语言安全回退。 */
 export function toIntlLocale(language?: string): string {
   if (language && Object.values(intlLocales).includes(language)) return language

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation } from '@tanstack/react-query'
-import { ArrowRight, Fingerprint, Sparkles } from 'lucide-react'
+import { ArrowRight, Fingerprint } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, Card, ErrorState, Field, Input, LoadingState } from '@/components/ui'
 import { ApiError, jsonBody, request } from '@/lib/api'
@@ -14,6 +14,7 @@ import type { LoginChallenge } from '@/lib/security'
 import { enabledOAuthProviders, startOAuth } from '@/lib/auth-oauth'
 import { Turnstile } from './turnstile'
 import { Brand } from '@/components/brand'
+import { CardCircuit } from '@/components/card-circuit'
 import './auth-account.css'
 import { safeLoginDestination } from '@/lib/auth-navigation'
 
@@ -140,9 +141,7 @@ export default function LoginPage() {
   return (
     <div className="auth-page">
       <Card className="auth-card stack">
-        <div className="auth-mark">
-          <Sparkles size={26} aria-hidden="true" />
-        </div>
+        <CardCircuit />
         <div>
           <Brand />
           <h1>{challenge ? t('One more step') : t('Welcome back')}</h1>

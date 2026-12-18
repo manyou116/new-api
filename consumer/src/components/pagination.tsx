@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
+import { ArrowRight, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
@@ -35,10 +35,10 @@ export function Pagination(props: {
     .sort((a, b) => a - b)
   const target = Number(jump ?? props.page)
   const validTarget = Number.isInteger(target) && target >= 1 && target <= pages
-  function go() {
-    if (props.disabled || !validTarget) return
-    props.onPageChange(target)
+  function changePage(next: number) {
+    if (props.disabled || !Number.isInteger(next) || next < 1 || next > pages) return
     setJump(null)
+    props.onPageChange(next)
   }
   return (
     <nav
@@ -52,60 +52,71 @@ export function Pagination(props: {
           total: formatNumber(props.total, locale),
         })}
       </span>
-      <div className="pagination-pages">
-        <Button
-          variant="ghost"
-          className="icon-button"
-          disabled={props.disabled || props.page <= 1}
-          onClick={() => props.onPageChange(1)}
-          aria-label={t('First page')}
-        >
-          <ChevronsLeft size={16} />
-        </Button>
-        <Button
-          variant="ghost"
-          className="icon-button"
-          disabled={props.disabled || props.page <= 1}
-          onClick={() => props.onPageChange(props.page - 1)}
-          aria-label={t('Previous page')}
-        >
-          <ChevronLeft size={16} />
-        </Button>
-        {!props.compact &&
-          numbers.map((page, index) => (
-            <span className="pagination-page-item" key={page}>
-              {index > 0 && page - numbers[index - 1]! > 1 && <span aria-hidden>…</span>}
-              <Button
-                variant={page === props.page ? 'primary' : 'ghost'}
-                disabled={props.disabled}
-                aria-current={page === props.page ? 'page' : undefined}
-                aria-label={t('Page {{page}}', { page })}
-                onClick={() => props.onPageChange(page)}
-              >
-                {formatNumber(page, locale)}
-              </Button>
-            </span>
-          ))}
-        <Button
-          variant="ghost"
-          className="icon-button"
-          disabled={props.disabled || props.page >= pages}
-          onClick={() => props.onPageChange(props.page + 1)}
-          aria-label={t('Next page')}
-        >
-          <ChevronRight size={16} />
-        </Button>
-        <Button
-          variant="ghost"
-          className="icon-button"
-          disabled={props.disabled || props.page >= pages}
-          onClick={() => props.onPageChange(pages)}
-          aria-label={t('Last page')}
-        >
-          <ChevronsRight size={16} />
-        </Button>
-      </div>
-      {!props.compact && (
+      {(pages > 1 || props.page > 1) && (
+        <div className="pagination-pages">
+          <Button
+            variant="ghost"
+            className="icon-button"
+            disabled={props.disabled || props.page <= 1}
+            onClick={() => changePage(1)}
+            aria-label={t('First page')}
+            showTooltip
+          >
+            <ChevronsLeft size={16} />
+          </Button>
+          <Button
+            variant="ghost"
+            className="icon-button"
+            disabled={props.disabled || props.page <= 1}
+            onClick={() => changePage(props.page - 1)}
+            aria-label={t('Previous page')}
+            showTooltip
+          >
+            <ChevronLeft size={16} />
+          </Button>
+          {!props.compact &&
+            numbers.map((page, index) => (
+              <span className="pagination-page-item" key={page}>
+                {index > 0 && page - numbers[index - 1]! > 1 && <span aria-hidden>…</span>}
+                <Button
+                  variant={page === props.page ? 'primary' : 'ghost'}
+                  disabled={props.disabled}
+                  aria-current={page === props.page ? 'page' : undefined}
+                  aria-label={t('Page {{page}}', { page })}
+                  onClick={() => changePage(page)}
+                >
+                  {formatNumber(page, locale)}
+                  {page === props.page && (
+                    <span className="pagination-total" aria-hidden>
+                      / {formatNumber(pages, locale)}
+                    </span>
+                  )}
+                </Button>
+              </span>
+            ))}
+          <Button
+            variant="ghost"
+            className="icon-button"
+            disabled={props.disabled || props.page >= pages}
+            onClick={() => changePage(props.page + 1)}
+            aria-label={t('Next page')}
+            showTooltip
+          >
+            <ChevronRight size={16} />
+          </Button>
+          <Button
+            variant="ghost"
+            className="icon-button"
+            disabled={props.disabled || props.page >= pages}
+            onClick={() => changePage(pages)}
+            aria-label={t('Last page')}
+            showTooltip
+          >
+            <ChevronsRight size={16} />
+          </Button>
+        </div>
+      )}
+      {!props.compact && (props.onPageSizeChange || pages > 1) && (
         <div className="pagination-settings">
           {props.onPageSizeChange && (
             <label>
@@ -126,29 +137,52 @@ export function Pagination(props: {
             </label>
           )}
           {pages > 1 && (
-            <label className="pagination-jump">
-              {t('Go to page')}
-              <Input
-                type="number"
-                disabled={props.disabled}
-                min={1}
-                max={pages}
-                step={1}
-                aria-label={t('Go to page')}
-                aria-invalid={!validTarget || undefined}
-                value={jump ?? props.page}
-                onChange={(event) => setJump(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault()
-                    go()
-                  }
-                }}
-              />
-              <Button variant="secondary" disabled={props.disabled || !validTarget} onClick={go}>
-                {t('Go')}
-              </Button>
-            </label>
+            <div
+              className="pagination-jump"
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setJump(null)
+              }}
+            >
+              <span className="pagination-jump-label">{t('Go to page')}</span>
+              <div className="pagination-jump-control">
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  disabled={props.disabled}
+                  min={1}
+                  max={pages}
+                  step={1}
+                  aria-label={t('Go to page')}
+                  aria-invalid={jump && !validTarget ? true : undefined}
+                  title={t('Page {{page}} of {{pages}}', {
+                    page: formatNumber(props.page, locale),
+                    pages: formatNumber(pages, locale),
+                  })}
+                  value={jump ?? props.page}
+                  onChange={(event) => setJump(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      changePage(target)
+                    } else if (event.key === 'Escape' && jump !== null) {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      setJump(null)
+                    }
+                  }}
+                />
+                <Button
+                  variant="ghost"
+                  aria-label={t('Go')}
+                  showTooltip
+                  disabled={props.disabled || !validTarget}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => changePage(target)}
+                >
+                  <ArrowRight size={15} aria-hidden />
+                </Button>
+              </div>
+            </div>
           )}
         </div>
       )}

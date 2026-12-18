@@ -114,12 +114,16 @@ it('searches conversation message contents and shows an empty result clearly', a
       />
     </I18nextProvider>,
   )
-  const search = screen.getByRole('textbox', { name: 'Search conversations' })
+  const search = screen.getByRole('searchbox', { name: 'Search conversations' })
   fireEvent.change(search, { target: { value: 'photosynthesis' } })
   expect(screen.getByRole('button', { name: 'Homework' })).toBeInTheDocument()
   fireEvent.change(search, { target: { value: 'missing subject' } })
   expect(screen.queryByRole('button', { name: 'Homework' })).not.toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent('No matching conversations')
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+  expect(search).toHaveValue('')
+  expect(search).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'Homework' })).toBeInTheDocument()
 })
 
 it('copies only fenced code when using its own copy control', async () => {

@@ -40,9 +40,20 @@ async function renderUsage(
             2 * 86400))
     )
       await pendingSummary
-    if (url.pathname === '/api/data/self') data = []
+    if (url.pathname === '/api/data/self')
+      data = [
+        {
+          created_at: Number(url.searchParams.get('end_timestamp')) - 60,
+          quota: 1,
+          count: 1,
+          token_used: 150,
+        },
+      ]
     if (url.pathname === '/api/log/self/stat') data = { quota: 1, rpm: 0, tpm: 0 }
     if (url.pathname === '/api/log/self') {
+      if (url.searchParams.get('request_id') === 'not-found') {
+        return Response.json({ success: true, data: { total: 0, items: [] } })
+      }
       if (
         (url.searchParams.get('p') === '2' ||
           url.searchParams.get('request_id') === 'changed-filter') &&
@@ -144,6 +155,37 @@ async function showOverview() {
   const summary = screen.getByText('Usage overview', { selector: 'summary' })
   if (!summary.parentElement?.hasAttribute('open')) await userEvent.click(summary)
 }
+
+it('lets an empty request search return to the full history without suggesting a new request', async () => {
+  await renderUsage('not-found')
+  const user = userEvent.setup()
+  expect(await screen.findByText('No requests match these filters')).toBeVisible()
+  expect(screen.queryByText('No usage in this period')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(await screen.findByText('fixture-chat')).toBeVisible()
+  expect(screen.getByRole('textbox', { name: 'Request ID' })).toHaveValue('')
+})
+
+it('previews the focused day of the compact spending chart with arrow keys', async () => {
+  await renderUsage(undefined, undefined, undefined, Promise.resolve())
+  const summary = screen.getByTestId('usage-summary')
+  const chart = await within(summary).findByRole('group', { name: 'Daily spending chart' })
+  const days = within(chart).getAllByRole('button')
+  const user = userEvent.setup()
+  await user.click(days[0]!)
+  await user.keyboard('{ArrowRight}')
+  expect(days[1]).toHaveFocus()
+  expect(days[1]).toHaveAttribute('aria-pressed', 'true')
+  expect(days[0]).toHaveAttribute('aria-pressed', 'false')
+  await user.keyboard('{End}')
+  expect(days.at(-1)).toHaveFocus()
+  await user.keyboard('{Home}')
+  expect(days[0]).toHaveFocus()
+  await user.tab()
+  expect(chart.contains(document.activeElement)).toBe(false)
+  await user.tab({ shift: true })
+  expect(days[0]).toHaveFocus()
+})
 
 it('applies supported record filters on submit and keeps request IDs outside summary statistics', async () => {
   const fetch = await renderUsage()
@@ -328,9 +370,13 @@ it('shows public cache and billing details without exposing privileged metadata'
   ).toHaveTextContent('120')
 })
 
-it.each([3, undefined])(
+it.each([
+  [1, '1 image'],
+  [3, '3 images'],
+  [undefined, 'Image count not recorded'],
+] as const)(
   'shows recorded image quantity %s consistently in the list and detail without text-only metrics',
-  async (count) => {
+  async (count, expected) => {
     await renderUsage(undefined, undefined, undefined, undefined, {
       model_name: 'fixture-image',
       prompt_tokens: 1,
@@ -345,7 +391,6 @@ it.each([3, undefined])(
     })
     await screen.findByText('fixture-image')
     const row = screen.getByRole('row', { name: /fixture-image/ })
-    const expected = count === undefined ? 'Image count not recorded' : '3 images'
     expect(row).toHaveTextContent(expected)
     expect(within(row).getByRole('cell', { name: /Total duration 4 s/ })).not.toHaveTextContent(
       'Output speed',
@@ -646,7 +691,8 @@ it('keeps first response, total duration and output speed together in the final 
   expect(within(timing).getByText('25 token/s')).toBeVisible()
 })
 
-it('preserves the exact model ID in the keyboard-accessible drawer', async () => {
+it('preserves the model ID and copies the exact request ID from the keyboard-accessible drawer', async () => {
+  const user = userEvent.setup()
   await renderUsage(undefined, undefined, undefined, undefined, {
     model_name: 'gpt-6.2-sol',
     use_time: 8,
@@ -663,11 +709,14 @@ it('preserves the exact model ID in the keyboard-accessible drawer', async () =>
   const trigger = within(row).getByRole('button', { name: 'View request req-synthetic' })
   expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
   trigger.focus()
-  await userEvent.keyboard('{Enter}')
+  await user.keyboard('{Enter}')
   const dialog = screen.getByRole('dialog', { name: 'Request details' })
   expect(within(dialog).getByText('GPT-6.2 Sol')).toBeVisible()
   expect(within(dialog).getByText('gpt-6.2-sol')).toBeVisible()
-  await userEvent.keyboard('{Escape}')
+  await user.click(within(dialog).getByRole('button', { name: 'Copy request ID' }))
+  expect(await navigator.clipboard.readText()).toBe('req-synthetic')
+  expect(within(dialog).getByRole('button', { name: 'Copied' })).toBeVisible()
+  await user.keyboard('{Escape}')
   expect(trigger).toHaveFocus()
 })
 
@@ -778,12 +827,16 @@ it('keeps metric and chart shells mounted while scoped summaries load without di
   await showFilters()
   await userEvent.setup().click(screen.getByRole('button', { name: 'More filters' }))
   const metrics = screen.getByTestId('usage-summary')
+  expect(await within(metrics).findByRole('group', { name: 'Daily spending chart' })).toBeVisible()
   const chart = screen.getByTestId('usage-chart-shell')
   const user = userEvent.setup()
   await user.type(screen.getByRole('textbox', { name: 'Model name or pattern' }), 'changed')
   await user.click(screen.getByRole('button', { name: 'Apply filters' }))
   expect(screen.getByTestId('usage-summary')).toBe(metrics)
   expect(screen.getByTestId('usage-chart-shell')).toBe(chart)
+  expect(
+    within(metrics).queryByRole('group', { name: 'Daily spending chart' }),
+  ).not.toBeInTheDocument()
   expect(metrics).toHaveAttribute('aria-busy', 'true')
   expect(within(metrics).getAllByText('—').length).toBeGreaterThan(0)
   finish()

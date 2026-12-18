@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { Card } from '@/components/ui'
+import { CardCircuit } from '@/components/card-circuit'
 import './auth-account.css'
 
 export default function OAuthCallbackPage() {
@@ -25,6 +26,7 @@ export default function OAuthCallbackPage() {
   return (
     <div className="auth-page">
       <Card className="auth-card stack">
+        <CardCircuit />
         <h1>
           {sent ? t('Return to your sign-in window') : t('This sign-in link is no longer valid')}
         </h1>

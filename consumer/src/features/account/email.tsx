@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Mail } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Button, Card, ErrorState, Field, Input, Modal } from '@/components/ui'
+import { Button, ErrorState, Field, Input, Modal } from '@/components/ui'
 import { jsonBody, request } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { SecurityDialog, type SecurityAction } from '@/features/auth/security-dialog'
+import { AccountSection } from './AccountSection'
 
 interface EmailBinding {
   flow_token: string
@@ -27,11 +28,11 @@ export function AccountEmail() {
   const [saved, setSaved] = useState(false)
   const [warning, setWarning] = useState(false)
   return (
-    <Card className="stack">
-      <div className="row">
-        <Mail size={22} aria-hidden="true" />
-        <h2>{t('Recovery email')}</h2>
-      </div>
+    <AccountSection
+      icon={Mail}
+      title={t('Recovery email')}
+      status={<small>{session.user?.email ? t('Linked') : t('No email linked yet')}</small>}
+    >
       <p className="muted">{session.user?.email || t('No email linked yet')}</p>
       <form
         className="stack"
@@ -149,6 +150,6 @@ export function AccountEmail() {
         action={action}
         onClose={() => setAction(null)}
       />
-    </Card>
+    </AccountSection>
   )
 }

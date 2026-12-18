@@ -3,8 +3,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
-  ImagePlus,
-  MessageCircle,
   KeyRound,
   Layers3,
   ChartNoAxesCombined,
@@ -14,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { PublicHeader, PublicFooter } from '@/components/public-layout'
+import { CardCircuit } from '@/components/card-circuit'
 import { SiteMark } from '@/components/brand'
 import { useSiteBrand } from '@/lib/use-site-brand'
 import { useSession } from '@/lib/session'
@@ -37,7 +36,9 @@ export default function LandingPage() {
               {t('Leading models.')}
               <br />
               <em>{t('One simple API.')}</em>
-              <span className="hero-spark">✦</span>
+              <span className="hero-spark" aria-hidden>
+                ✦
+              </span>
             </h1>
             <p>
               {t(
@@ -75,16 +76,20 @@ export default function LandingPage() {
             </div>
             <div className="provider-grid">
               <span className="provider-pill">
-                <i className="provider-monogram green">O</i>OpenAI
+                <i className="provider-monogram green" aria-hidden />
+                OpenAI
               </span>
               <span className="provider-pill">
-                <i className="provider-monogram coral">✳</i>Claude
+                <i className="provider-monogram coral" aria-hidden />
+                Claude
               </span>
               <span className="provider-pill">
-                <i className="provider-monogram purple">✧</i>Gemini
+                <i className="provider-monogram purple" aria-hidden />
+                Gemini
               </span>
               <span className="provider-pill">
-                <i className="provider-monogram blue">D</i>DeepSeek
+                <i className="provider-monogram blue" aria-hidden />
+                DeepSeek
               </span>
             </div>
             <div className="gateway-branches" aria-hidden="true">
@@ -94,6 +99,7 @@ export default function LandingPage() {
               <i />
             </div>
             <div className="gateway-hub">
+              <CardCircuit />
               <SiteMark />
               <div>
                 <strong>{siteBrand.name}</strong>
@@ -240,7 +246,7 @@ export default function LandingPage() {
             </p>
           </div>
           <Link to="/chat">
-            <MessageCircle size={23} />
+            <span className="try-emblem try-chat" aria-hidden />
             <span>
               <strong>{t('AI chat')}</strong>
               <small>{t('Compare ideas. Find answers.')}</small>
@@ -248,7 +254,7 @@ export default function LandingPage() {
             <ArrowUpRight size={18} />
           </Link>
           <Link to="/studio">
-            <ImagePlus size={23} />
+            <span className="try-emblem try-studio" aria-hidden />
             <span>
               <strong>{t('Image studio')}</strong>
               <small>{t('Generate, batch, and manage images.')}</small>
@@ -257,7 +263,9 @@ export default function LandingPage() {
           </Link>
         </section>
         <section className="pricing-banner">
-          <span className="pricing-flower">✳</span>
+          <span className="pricing-flower" aria-hidden>
+            ✳
+          </span>
           <div>
             <span className="eyebrow">{t('Clear choices. No guesswork.')}</span>
             <h2>{t('A service group that fits your needs.')}</h2>

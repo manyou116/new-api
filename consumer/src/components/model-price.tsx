@@ -339,6 +339,45 @@ export const tokenPriceLabels: Record<string, string> = {
   ao: 'Billable audio output tokens',
 }
 
+/** Shared receipt layout. Each pricing path supplies its own formatted amounts. */
+export function ChargeTable(props: {
+  lines: { key: string; label: string; quantity?: number; price: string; cost: string }[]
+}) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const tokens = t('Billable tokens')
+  const unitPrice = t('Price per million tokens')
+  return (
+    <div className="billing-price-scroll">
+      <table
+        className="consumer-table billing-price-table billing-charge-table"
+        aria-label={t('Charge calculation')}
+      >
+        <thead>
+          <tr>
+            <th scope="col">{t('Billing item')}</th>
+            <th scope="col">{tokens}</th>
+            <th scope="col">{unitPrice}</th>
+            <th scope="col">{t('Cost')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {props.lines.map(({ key, label, quantity, price, cost }) => (
+            <tr key={key}>
+              <th scope="row">{label}</th>
+              <td data-label={tokens}>
+                {quantity === undefined ? '—' : formatNumber(quantity, locale)}
+              </td>
+              <td data-label={unitPrice}>{price}</td>
+              <td>{cost}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 /** Read-only server explanation; this component never calculates a bill. */
 export function PriceExplanation(props: {
   value: unknown
@@ -386,51 +425,32 @@ export function PriceExplanation(props: {
         )}
       </p>
       {props.quantities ? (
-        <div className="billing-price-scroll">
-          <table className="consumer-table billing-price-table">
-            <thead>
-              <tr>
-                <th scope="col">{t('Billing item')}</th>
-                <th scope="col">{t('Billable tokens')}</th>
-                <th scope="col">{t('Price per million tokens')}</th>
-                <th scope="col">{t('Cost')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {unitPrices.map(({ key, label, rate }) => {
-                const recorded = props.quantities?.[key]
-                const quantity =
-                  typeof recorded === 'number' && Number.isSafeInteger(recorded) && recorded >= 0
-                    ? recorded
-                    : undefined
-                const cost = quantity === undefined ? undefined : (quantity / 1_000_000) * rate
-                return (
-                  <tr key={key}>
-                    <th scope="row">
-                      {t(label)}
-                      {key === 'cc12h' && ' (12h)'}
-                    </th>
-                    <td>{quantity === undefined ? '—' : formatNumber(quantity, locale)}</td>
-                    <td>
-                      {formatDisplayCurrencyFromUSD(rate, props.siteStatus, locale, {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 8,
-                      })}
-                    </td>
-                    <td>
-                      {cost === undefined || !Number.isFinite(cost)
-                        ? '—'
-                        : formatDisplayCurrencyFromUSD(cost, props.siteStatus, locale, {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 10,
-                          })}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ChargeTable
+          lines={unitPrices.map(({ key, label, rate }) => {
+            const recorded = props.quantities?.[key]
+            const quantity =
+              typeof recorded === 'number' && Number.isSafeInteger(recorded) && recorded >= 0
+                ? recorded
+                : undefined
+            const cost = quantity === undefined ? undefined : (quantity / 1_000_000) * rate
+            return {
+              key,
+              label: t(label) + (key === 'cc12h' ? ' (12h)' : ''),
+              quantity,
+              price: formatDisplayCurrencyFromUSD(rate, props.siteStatus, locale, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 8,
+              }),
+              cost:
+                cost === undefined || !Number.isFinite(cost)
+                  ? '—'
+                  : formatDisplayCurrencyFromUSD(cost, props.siteStatus, locale, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 10,
+                    }),
+            }
+          })}
+        />
       ) : (
         <dl className="details-list">
           {unitPrices.map(({ key, label, rate }) => (

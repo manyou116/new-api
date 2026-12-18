@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { SearchSelect } from '../search-select'
 import { Pagination } from '../pagination'
 import { Preferences } from '../preferences'
-import { Checkbox, Field, Select } from '../ui'
+import { Button, Checkbox, Field, Select } from '../ui'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -16,6 +16,25 @@ async function show(element: React.ReactNode) {
   await i18n.init({ lng: 'en', resources: { en: { translation: {} } } })
   return render(<I18nextProvider i18n={i18n}>{element}</I18nextProvider>)
 }
+
+it('shows the action name on keyboard focus and dismisses it without activating the button', async () => {
+  const action = vi.fn()
+  await show(
+    <Button aria-label="Next month" showTooltip onClick={action}>
+      <span aria-hidden>›</span>
+    </Button>,
+  )
+  const user = userEvent.setup()
+  const button = screen.getByRole('button', { name: 'Next month' })
+  await user.tab()
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Next month')
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
+  expect(button).toHaveFocus()
+  expect(action).not.toHaveBeenCalled()
+  await user.keyboard('{Enter}')
+  expect(action).toHaveBeenCalledOnce()
+})
 
 function Picker() {
   const [value, setValue] = useState('one')
@@ -46,6 +65,11 @@ it('searches labels and descriptions, selects with keyboard, and returns focus o
   await user.click(trigger)
   await user.type(await screen.findByRole('combobox', { name: 'Search Model' }), 'missing')
   expect(await screen.findByText('No matching options')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Clear search' }))
+  const search = screen.getByRole('combobox', { name: 'Search Model' })
+  expect(search).toHaveValue('')
+  expect(search).toHaveFocus()
+  expect(await screen.findByRole('option', { name: /Everyday model/ })).toBeVisible()
   await user.keyboard('{Escape}')
   expect(trigger).toHaveTextContent('Creative model')
 })
@@ -82,6 +106,12 @@ it('supports direct page navigation and rejects out-of-range jumps', async () =>
   await user.clear(screen.getByRole('spinbutton', { name: 'Go to page' }))
   await user.type(screen.getByRole('spinbutton', { name: 'Go to page' }), '99{Enter}')
   expect(screen.getByRole('status')).toHaveTextContent('3:15')
+  await user.keyboard('{Escape}')
+  expect(screen.getByRole('spinbutton', { name: 'Go to page' })).toHaveValue(3)
+  await user.clear(screen.getByRole('spinbutton', { name: 'Go to page' }))
+  await user.type(screen.getByRole('spinbutton', { name: 'Go to page' }), '10')
+  await user.click(screen.getByRole('button', { name: 'Next page' }))
+  expect(screen.getByRole('spinbutton', { name: 'Go to page' })).toHaveValue(4)
   await user.clear(screen.getByRole('spinbutton', { name: 'Go to page' }))
   await user.type(screen.getByRole('spinbutton', { name: 'Go to page' }), '14{Enter}')
   expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
@@ -114,18 +144,37 @@ it('keeps mobile and desktop appearance controls in sync and restores the system
   const user = userEvent.setup()
   const triggers = screen.getAllByRole('button', { name: 'Appearance and language' })
   await user.click(triggers[1]!)
-  await user.click(screen.getByRole('combobox', { name: 'Appearance' }))
-  await user.click(await screen.findByRole('option', { name: 'Dark' }))
-  await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+  const themes = await screen.findByRole('group', { name: 'Appearance' })
+  const dark = within(themes).getByRole('button', { name: 'Dark' })
+  await user.click(dark)
+  expect(dark).toHaveAttribute('aria-pressed', 'true')
+  expect(within(themes).getByRole('button', { name: 'Follow system' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
   expect(document.documentElement.dataset.theme).toBe('dark')
   await user.click(screen.getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   await user.click(triggers[0]!)
-  expect(screen.getByRole('combobox', { name: 'Appearance' })).toHaveTextContent('Dark')
-  await user.click(screen.getByRole('combobox', { name: 'Appearance' }))
-  await user.click(await screen.findByRole('option', { name: 'Follow system' }))
+  expect(await screen.findByRole('button', { name: 'Dark' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await user.click(screen.getByRole('button', { name: 'Follow system' }))
   expect(document.documentElement.dataset.theme).toBe('light')
   expect(localStorage.getItem('new-api-consumer:theme')).toBe('system')
+  fireEvent(
+    window,
+    new StorageEvent('storage', { key: 'new-api-consumer:theme', newValue: 'dark' }),
+  )
+  expect(document.documentElement.dataset.theme).toBe('dark')
+  expect(screen.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent(window, new StorageEvent('storage', { key: 'new-api-consumer:theme', newValue: null }))
+  expect(document.documentElement.dataset.theme).toBe('light')
+  expect(screen.getByRole('button', { name: 'Follow system' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
 })
 
 function FormControls() {

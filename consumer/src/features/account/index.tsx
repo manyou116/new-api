@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation } from '@tanstack/react-query'
-import { LockKeyhole, UserRound } from 'lucide-react'
+import { LockKeyhole, LogOut, UserRoundPen, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
   Button,
@@ -17,6 +17,8 @@ import { ApiError, jsonBody, request } from '@/lib/api'
 import { clearAuth } from '@/lib/auth-state'
 import { useSession } from '@/lib/session'
 import { SecurityDialog, type SecurityAction } from '@/features/auth/security-dialog'
+import { CardCircuit } from '@/components/card-circuit'
+import { AccountSection } from './AccountSection'
 import { AccountSecurity } from './security'
 import { AccountEmail } from './email'
 import { AccountSessions } from './sessions'
@@ -75,26 +77,36 @@ export default function AccountPage() {
       </Card>
     )
   return (
-    <div className="page-stack account-page">
+    <div className="page-stack page-compact account-page">
       <PageHeader
-        eyebrow={t('Your space')}
+        compact
         title={t('Account & security')}
-        description={t('A few thoughtful settings to make this space yours.')}
         actions={
           <Button variant="secondary" busy={signOut.isPending} onClick={() => signOut.mutate()}>
+            <LogOut size={16} aria-hidden />
             {t('Sign out')}
           </Button>
         }
       />
       {signOut.error && <ErrorState error={signOut.error} />}
-      <div className="card-grid">
-        <Card className="stack">
-          <div className="row">
-            <UserRound size={22} aria-hidden="true" />
-            <h2>{t('Profile')}</h2>
-          </div>
+      <Card className="account-profile">
+        <CardCircuit />
+        <details>
+          <summary>
+            <span className="avatar" aria-hidden>
+              {Array.from(session.user.display_name || session.user.username)[0]?.toUpperCase()}
+            </span>
+            <span className="grow">
+              <strong>{session.user.display_name || session.user.username}</strong>
+              <small>@{session.user.username}</small>
+            </span>
+            <span className="button button-secondary">
+              <UserRoundPen size={16} aria-hidden />
+              {t('Edit profile')}
+            </span>
+          </summary>
           <form
-            className="stack"
+            className="account-profile-form"
             onSubmit={(event) => {
               event.preventDefault()
               if (!displayName.trim()) {
@@ -134,13 +146,14 @@ export default function AccountPage() {
             {profile.isSuccess && <p role="status">{t('Profile saved')}</p>}
             {profile.error && <ErrorState error={profile.error} />}
           </form>
-        </Card>
+        </details>
+      </Card>
+      <Card className="account-sections">
         <AccountEmail />
-        <Card className="stack">
-          <div className="row">
-            <LockKeyhole size={22} aria-hidden="true" />
-            <h2>{session.user.has_password ? t('Change password') : t('Set a password')}</h2>
-          </div>
+        <AccountSection
+          icon={LockKeyhole}
+          title={session.user.has_password ? t('Change password') : t('Set a password')}
+        >
           <p className="muted">{t('Changing your password signs out your other devices.')}</p>
           <form
             className="stack"
@@ -216,45 +229,44 @@ export default function AccountPage() {
             {passwordError ? <ErrorState error={passwordError} /> : null}
             {passwordSaved && <p role="status">{t('Password updated')}</p>}
           </form>
-        </Card>
+        </AccountSection>
         <AccountSecurity />
+      </Card>
+      <Card className="account-sections">
+        <AccountSessions />
         <AccountConnections />
-      </div>
-      <AccountSessions />
-      <Card className="stack">
-        <details>
-          <summary>{t('Close your account')}</summary>
-          <div className="stack">
-            <p className="muted">
-              {t(
-                'Deleting your account removes access to your balance, API keys, and account data. This cannot be undone.',
-              )}
-            </p>
-            <p>
-              {t(
-                'Identity verification is required. You will review a final confirmation before deletion.',
-              )}
-            </p>
-            {deletionError ? <ErrorState error={deletionError} /> : null}
-            <Button
-              variant="danger"
-              disabled={deletion.isPending}
-              onClick={() => {
-                setDeletionError(null)
-                setDeleteName('')
-                setAction({
-                  title: t('Verify before closing your account'),
-                  scope: 'account.delete',
-                  run: async (proof) => {
-                    setDeleteProof(proof)
-                  },
-                })
-              }}
-            >
-              {t('Verify your identity')}
-            </Button>
-          </div>
-        </details>
+      </Card>
+      <Card className="account-sections account-close">
+        <AccountSection icon={Trash2} title={t('Close your account')}>
+          <p className="muted">
+            {t(
+              'Deleting your account removes access to your balance, API keys, and account data. This cannot be undone.',
+            )}
+          </p>
+          <p>
+            {t(
+              'Identity verification is required. You will review a final confirmation before deletion.',
+            )}
+          </p>
+          {deletionError ? <ErrorState error={deletionError} /> : null}
+          <Button
+            variant="danger"
+            disabled={deletion.isPending}
+            onClick={() => {
+              setDeletionError(null)
+              setDeleteName('')
+              setAction({
+                title: t('Verify before closing your account'),
+                scope: 'account.delete',
+                run: async (proof) => {
+                  setDeleteProof(proof)
+                },
+              })
+            }}
+          >
+            {t('Verify your identity')}
+          </Button>
+        </AccountSection>
       </Card>
       <Modal
         open={!!deleteProof}

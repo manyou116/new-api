@@ -81,6 +81,7 @@ export function PublicHeader() {
             variant="ghost"
             className="icon-button public-menu-toggle"
             aria-label={t('Open navigation')}
+            showTooltip
             aria-expanded={open}
             onClick={() => setOpen(true)}
           >

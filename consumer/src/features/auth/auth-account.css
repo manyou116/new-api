@@ -3,42 +3,114 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: min(780px, 85dvh);
+  min-height: 100dvh;
   gap: 24px;
-  padding-block: 24px;
+  padding: 24px 16px;
   width: 100%;
+  background:
+    radial-gradient(
+      ellipse 480px 390px at 35% 26%,
+      color-mix(in srgb, var(--accent-soft) 44%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      ellipse 520px 460px at 66% 72%,
+      color-mix(in srgb, var(--green) 45%, transparent),
+      transparent
+    );
 }
 .auth-page .auth-card {
+  position: relative;
+  isolation: isolate;
   width: min(100%, 460px);
-  padding: 38px;
-  gap: 24px;
+  padding: 34px;
+  gap: 18px;
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px var(--highlight),
+    var(--shadow),
+    0 24px 68px -36px #282f4829;
+}
+.auth-card .membership-card-circuit {
+  left: auto;
+  width: 168px;
+  height: 105px;
+  opacity: 0.36;
+  color: light-dark(#b48b62, #d8bc8e);
+}
+.auth-card .brand {
+  margin-bottom: 18px;
 }
 .auth-card h1 {
   font-family: 'Lora Variable', Georgia, serif;
-  font-size: 34px;
-  margin-bottom: 12px;
+  font-size: 30px;
+  line-height: 1.25;
+  margin: 0;
   letter-spacing: -0.035em;
 }
-.auth-card .eyebrow {
-  margin-bottom: 10px;
+.auth-card h1 + p {
+  margin-top: 8px;
 }
-.auth-card .field-label {
+.auth-card > h1 + p {
+  margin-top: -8px;
+}
+.auth-card p {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.auth-card .text-link {
+  color: var(--ink);
+  font-weight: 550;
+  align-self: flex-start;
+}
+.auth-card .text-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.auth-card form > .text-link {
+  align-self: flex-end;
+  margin-top: -8px;
+}
+.auth-card form > .row {
   font-size: 13px;
+  flex-wrap: nowrap;
+}
+.auth-card form > .row a {
+  text-decoration: underline;
+}
+.auth-card form > .row .checkbox {
+  flex-shrink: 0;
 }
 .auth-card .button {
+  width: 100%;
   min-height: 46px;
 }
-.auth-mark {
-  width: 54px;
-  height: 54px;
-  border-radius: 16px;
-  display: grid;
-  place-items: center;
-  background: var(--accent-soft);
-  color: var(--accent);
+.auth-card .error-state {
+  min-height: 0;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.auth-card .error-state > svg {
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  margin-bottom: 0;
+}
+.auth-card .error-state h3 {
+  font-size: 14px;
+}
+.auth-card .error-state p,
+.auth-card > form + p:last-child {
+  font-size: 13px;
+}
+.auth-card > p.muted:last-child {
+  text-align: center;
 }
 .auth-footer {
   font-size: 11px;
+  text-align: center;
 }
 .auth-alternative {
   font-size: 12px;
@@ -70,19 +142,179 @@
   user-select: all;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
-.account-page .card-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
+.account-page.page-stack {
+  max-width: 910px;
 }
-.account-page .card h2 {
-  font-size: 21px;
-  letter-spacing: -0.025em;
+.account-profile.card {
+  background: var(--sand);
+  border: 0;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 0;
+  box-shadow:
+    inset 0 1px var(--highlight),
+    inset 0 0 0 1px #97744b1f,
+    var(--shadow);
+}
+.account-profile .membership-card-circuit {
+  left: auto;
+  width: auto;
+  opacity: 0.17;
+  right: 10%;
 }
 .account-page .card p {
   font-size: 13px;
 }
-.account-page .card-grid > .card {
-  height: 100%;
+.account-profile summary,
+.account-section > summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 24px;
+  cursor: pointer;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.account-page summary::-webkit-details-marker {
+  display: none;
+}
+.account-page summary:focus-visible {
+  outline-offset: -4px;
+}
+.account-profile summary {
+  padding-block: 22px;
+  flex-wrap: wrap;
+}
+.account-profile summary .grow {
+  flex-basis: 132px;
+}
+.account-profile summary .button {
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.account-profile .avatar {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--primary) 81%, var(--primary-ink)),
+    var(--primary) 78%
+  );
+  box-shadow:
+    inset 0 1px #ffffff40,
+    0 2px 4px #29231c14;
+  color: var(--primary-ink);
+  width: 52px;
+  height: 52px;
+  flex-basis: 52px;
+  font-size: 19px;
+}
+.account-profile strong,
+.account-profile small {
+  display: block;
+}
+.account-profile strong {
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+.account-profile small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.account-profile-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+  padding: 18px 24px;
+  border-top: 1px solid #94734124;
+}
+.account-profile-form > .button {
+  margin-top: 29px;
+}
+.account-profile-form > :is(p, .error-state) {
+  grid-column: 1/-1;
+}
+.account-sections.card {
+  padding: 0;
+  overflow: hidden;
+}
+.account-section + .account-section {
+  border-top: 1px solid var(--border);
+}
+.account-section > summary {
+  font-size: 14px;
+  font-weight: 550;
+  min-height: 62px;
+  padding-block: 14px;
+  transition: background-color 0.15s;
+}
+.account-section > summary:hover {
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+}
+.account-section > summary > svg:first-child {
+  width: 34px;
+  height: 34px;
+  padding: 8px;
+  background: var(--surface-2);
+  border-radius: 11px;
+  transition:
+    color 0.15s,
+    background-color 0.15s;
+}
+.account-section[open] > summary > svg:first-child {
+  background: var(--green);
+  color: var(--positive);
+}
+.account-close .account-section[open] > summary > svg:first-child {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+.account-section .account-chevron {
+  transition: transform 0.18s;
+}
+.account-section .badge {
+  background: var(--surface-2);
+  border-color: transparent;
+  color: var(--muted);
+}
+.account-section .badge[data-enabled='true'],
+.account-section .session-row .badge {
+  background: var(--green);
+  color: var(--positive);
+}
+.account-section > summary > span:first-of-type {
+  flex: 1;
+}
+.account-section > summary > :is(small, svg) {
+  color: var(--muted);
+  font-weight: 400;
+}
+.account-section > summary > :is(small, .badge) {
+  max-width: 48%;
+}
+.account-section[open] > summary > .account-chevron {
+  transform: rotate(90deg);
+}
+.account-section-body {
+  padding: 6px 24px 22px 72px;
+  gap: 14px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.account-section-body > form {
+  max-width: 540px;
+}
+.account-section-body > .button,
+.account-section-body > form > .button {
+  align-self: start;
+}
+.account-close .account-section > summary,
+.account-close .account-section > summary > svg:first-child {
+  color: var(--danger);
+}
+.account-sections > :is(.state, .error-state) {
+  padding: 16px 24px;
+  min-height: 0;
 }
 .session-row {
   display: flex;
@@ -107,18 +339,69 @@
 .session-row .button {
   flex-shrink: 0;
 }
-@media (max-width: 700px) {
-  .account-page .card-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 456px) {
+  .account-section > summary:has(> :is(small, .badge)) {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) 17px;
+    row-gap: 3px;
   }
-  .auth-page {
-    min-height: 75dvh;
+  .account-section > summary > svg {
+    grid-row: 1 / 3;
+  }
+  .account-section > summary > .account-chevron {
+    grid-column: 3;
+  }
+  .account-section > summary > :is(small, .badge) {
+    grid-column: 2;
+    max-width: 100%;
+    justify-self: start;
+  }
+  .account-profile summary .button {
+    flex-basis: 100%;
+    margin-block-start: 4px;
+  }
+}
+@media (max-width: 700px) {
+  .account-profile summary,
+  .account-section > summary {
+    padding: 16px;
+    gap: 10px;
+  }
+  .account-section > summary {
+    padding-block: 12px;
+  }
+  .account-profile .avatar {
+    width: 40px;
+    height: 40px;
+    flex-basis: 40px;
+    font-size: 15px;
+  }
+  .account-profile strong {
+    font-size: 16px;
+  }
+  .account-profile .button {
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+  .account-section-body {
+    padding: 0 16px 16px;
+  }
+  .account-profile-form {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+  .account-profile-form > .button {
+    margin: 0;
   }
   .auth-page .auth-card {
-    padding: 26px;
+    padding: 24px 20px;
+  }
+  .auth-card .input,
+  .account-section-body input.input {
+    font-size: 16px;
   }
   .auth-card h1 {
-    font-size: 29px;
+    font-size: 26px;
   }
   .session-row {
     align-items: flex-start;

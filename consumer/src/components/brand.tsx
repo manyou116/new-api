@@ -51,7 +51,9 @@ export function SiteMetadata() {
     document
       .querySelector('meta[name="description"]')
       ?.setAttribute('content', `${brand.description} Powered by New API · QuantumNous.`)
-    document.querySelector('link[rel="icon"]')?.setAttribute('href', brand.logo || '/favicon.svg')
+    document
+      .querySelector('link[rel="icon"]')
+      ?.setAttribute('href', brand.logo || '/_factory/favicon.svg')
   }, [titleReady, title, brand.description, brand.logo])
   return null
 }
@@ -65,7 +67,7 @@ export function Brand() {
   return (
     <Link to="/" className="brand" aria-label={`${siteBrand.name} · ${t('AI model platform')}`}>
       <SiteMark />
-      <span className="site-wordmark">
+      <span className="site-wordmark" title={siteBrand.name + suffix}>
         <span>
           {siteBrand.name}
           {suffix && <span className="site-domain">{suffix}</span>}

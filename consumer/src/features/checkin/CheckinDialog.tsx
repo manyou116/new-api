@@ -167,6 +167,7 @@ export default function CheckinDialog(props: {
                   <div className="checkin-month">
                     <Button
                       variant="ghost"
+                      showTooltip
                       aria-label={t('Previous month')}
                       disabled={month <= '2000-01' || props.busy}
                       onClick={() => changeMonth(-1)}
@@ -182,6 +183,7 @@ export default function CheckinDialog(props: {
                     </strong>
                     <Button
                       variant="ghost"
+                      showTooltip
                       aria-label={t('Next month')}
                       disabled={month >= todayMonth || props.busy}
                       onClick={() => changeMonth(1)}

@@ -140,10 +140,17 @@ it('searches current authorized chat models and leaves selection intact when can
     expect(screen.getByLabelText('Chosen model')).toHaveTextContent('everyday-chat'),
   )
   fireEvent.click(screen.getByRole('button', { name: 'Choose your chat model' }))
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search chat models' }), {
+  const search = screen.getByRole('searchbox', { name: 'Search chat models' })
+  fireEvent.change(search, {
     target: { value: 'missing' },
   })
   expect(screen.getByText('No matching models')).toBeInTheDocument()
+  fireEvent.keyDown(search, { key: 'Escape' })
+  expect(search).toHaveValue('')
+  expect(screen.getByRole('button', { name: 'everyday-chat' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
   fireEvent.click(screen.getByRole('button', { name: 'Close' }))
   expect(screen.getByLabelText('Chosen model')).toHaveTextContent('everyday-chat')
 })

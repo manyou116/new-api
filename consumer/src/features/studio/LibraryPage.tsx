@@ -2,7 +2,15 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { ArrowRight, Download, MoreHorizontal, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import {
+  ArrowRight,
+  Download,
+  MoreHorizontal,
+  Plus,
+  RefreshCw,
+  SearchX,
+  Trash2,
+} from 'lucide-react'
 import {
   Badge,
   Checkbox,
@@ -23,7 +31,7 @@ import { Pagination } from '@/components/pagination'
 import { useSession } from '@/lib/session'
 import { readPreference, savePreference } from '@/lib/preferences'
 import { saveStudioDraft, type StudioDraft } from './draft'
-import { formatQuota } from '@/lib/format'
+import { formatNumber, formatQuota } from '@/lib/format'
 import { useStatus } from '@/lib/status'
 import { toIntlLocale } from '@/i18n/languages'
 import {
@@ -60,6 +68,7 @@ export function CreationsGallery(props: GalleryProps) {
 
 function GalleryWorkspace(props: GalleryProps) {
   const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const status = useStatus()
   const client = useQueryClient()
   const session = useSession()
@@ -119,7 +128,7 @@ function GalleryWorkspace(props: GalleryProps) {
     description: [
       item.model,
       item.created_at > 0
-        ? new Date(item.created_at * 1000).toLocaleString(toIntlLocale(i18n.resolvedLanguage), {
+        ? new Date(item.created_at * 1000).toLocaleString(locale, {
             month: 'short',
             day: 'numeric',
             hour: '2-digit',
@@ -169,6 +178,7 @@ function GalleryWorkspace(props: GalleryProps) {
   })
   const changingPage = tasks.isPlaceholderData || batches.isPlaceholderData
   const visible = tasks.data?.items || []
+  const entireLibrary = !batchId && filter === 'all'
   const selectedTasks = selectedVisibleTasks(visible, selected)
   const completed = selectedTasks.filter((task) => task.status === 'SUCCESS')
   const downloadable = completed.filter((task) =>
@@ -286,41 +296,27 @@ function GalleryWorkspace(props: GalleryProps) {
           'All finished creations in your library and their stored files will be permanently deleted, regardless of the current status filter. Running batches cannot be deleted.',
         )
 
+  const collectionOptionsButton = (summary?.total_count || 0) > 0 && (
+    <Button
+      className="library-options-button"
+      showTooltip
+      aria-label={t('Collection options')}
+      variant="ghost"
+      disabled={changingPage}
+      onClick={() => setOptionsOpen(true)}
+    >
+      <MoreHorizontal size={18} aria-hidden />
+    </Button>
+  )
   return (
     <div className="page-stack library-page" aria-busy={changingPage}>
-      {props.embedded ? (
-        <header className="studio-results-heading">
-          <div>
-            <h2>{t('My creations')}</h2>
-          </div>
-          {(summary?.total_count || 0) > 0 && (
-            <Button
-              className="library-options-button"
-              aria-label={t('Collection options')}
-              variant="ghost"
-              disabled={changingPage}
-              onClick={() => setOptionsOpen(true)}
-            >
-              <MoreHorizontal size={18} aria-hidden />
-            </Button>
-          )}
-        </header>
-      ) : (
+      {!props.embedded && (
         <PageHeader
+          compact
           title={t('My creations')}
           actions={
             <>
-              {(summary?.total_count || 0) > 0 && (
-                <Button
-                  className="library-options-button"
-                  aria-label={t('Collection options')}
-                  variant="ghost"
-                  disabled={changingPage}
-                  onClick={() => setOptionsOpen(true)}
-                >
-                  <MoreHorizontal size={18} aria-hidden />
-                </Button>
-              )}
+              {collectionOptionsButton}
               <Link to="/studio" className="button button-primary">
                 <Plus size={16} />
                 {t('Create images')}
@@ -330,7 +326,14 @@ function GalleryWorkspace(props: GalleryProps) {
         />
       )}
       <div className="library-toolbar">
+        {props.embedded && (
+          <header className="studio-results-heading">
+            <h2>{t('My creations')}</h2>
+            {collectionOptionsButton}
+          </header>
+        )}
         <SearchSelect
+          hideLabel={props.embedded}
           label={t('Collection')}
           loading={batches.isPlaceholderData}
           popupClassName="collection-picker-popup"
@@ -354,30 +357,34 @@ function GalleryWorkspace(props: GalleryProps) {
             changeScope(value, filter)
           }}
         />
-        <div className="library-filter-tabs" role="group" aria-label={t('Creation status')}>
+        <div
+          className="library-filter-tabs segmented"
+          role="group"
+          aria-label={t('Creation status')}
+        >
           <Button
-            variant={filter === 'all' ? 'secondary' : 'ghost'}
+            variant="ghost"
             aria-pressed={filter === 'all'}
             onClick={() => changeScope(batchId, 'all')}
           >
             {t('All')}
           </Button>
           <Button
-            variant={filter === 'active' ? 'secondary' : 'ghost'}
+            variant="ghost"
             aria-pressed={filter === 'active'}
             onClick={() => changeScope(batchId, 'active')}
           >
             {t('In progress')}
           </Button>
           <Button
-            variant={filter === 'completed' ? 'secondary' : 'ghost'}
+            variant="ghost"
             aria-pressed={filter === 'completed'}
             onClick={() => changeScope(batchId, 'completed')}
           >
             {t('Completed')}
           </Button>
           <Button
-            variant={filter === 'failed' ? 'secondary' : 'ghost'}
+            variant="ghost"
             aria-pressed={filter === 'failed'}
             onClick={() => changeScope(batchId, 'failed')}
           >
@@ -386,6 +393,7 @@ function GalleryWorkspace(props: GalleryProps) {
         </div>
         <Button
           variant="ghost"
+          showTooltip
           aria-label={t('Refresh creations')}
           busy={tasks.isFetching}
           onClick={() => {
@@ -482,7 +490,11 @@ function GalleryWorkspace(props: GalleryProps) {
         )}
         {summary && (
           <div className="library-summary">
-            <span>{t('{{count}} creations', { count: creationCount })}</span>
+            <span>
+              {t(creationCount === 1 ? '{{count}} creation' : '{{count}} creations', {
+                count: formatNumber(creationCount, locale),
+              })}
+            </span>
             <span className="muted">
               {t('{{success}} completed · {{failed}} failed', {
                 success: summary.success_count,
@@ -511,19 +523,26 @@ function GalleryWorkspace(props: GalleryProps) {
       )}
       {!tasks.isPending && !tasks.error && visible.length === 0 && (
         <EmptyState
+          icon={SearchX}
+          illustration={entireLibrary}
           title={
-            filter === 'all'
+            entireLibrary
               ? t('Your next favorite image starts here.')
               : t('No creations match this filter')
           }
           description={
-            filter === 'all'
+            entireLibrary
               ? t('Create your first image and it will appear in this collection.')
-              : t('There are no creations with this status.')
+              : filter !== 'all'
+                ? t('There are no creations with this status.')
+                : undefined
           }
           action={
-            filter !== 'all' ? (
-              <Button variant="secondary" onClick={() => changeScope(batchId, 'all')}>
+            !entireLibrary ? (
+              <Button
+                variant="secondary"
+                onClick={() => changeScope(filter === 'all' ? '' : batchId, 'all')}
+              >
                 {t('Clear filters')}
               </Button>
             ) : props.embedded ? undefined : (
@@ -763,9 +782,7 @@ function GalleryWorkspace(props: GalleryProps) {
             <div className="row">
               <Badge>{previewContent.request.model || '—'}</Badge>
               <Badge>{preview.group}</Badge>
-              <span>
-                {formatQuota(preview.quota, status.data, toIntlLocale(i18n.resolvedLanguage))}
-              </span>
+              <span>{formatQuota(preview.quota, status.data, locale)}</span>
             </div>
             {previewContent.request.request_id && (
               <Link

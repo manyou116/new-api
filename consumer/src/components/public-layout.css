@@ -12,6 +12,7 @@
   border-bottom: 1px solid var(--border);
 }
 .public-header .brand {
+  min-width: 0;
   flex-shrink: 0;
 }
 .public-links {
@@ -55,11 +56,11 @@
   min-height: 40px;
   padding: 9px 16px;
   font-size: 12px;
-  white-space: nowrap;
+  line-height: 1.35;
+  text-wrap: balance;
 }
 .public-account > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
 }
 .public-menu-toggle.button {
   display: none;
@@ -85,7 +86,7 @@
   padding-top: 16px;
   flex-wrap: wrap;
 }
-@media (max-width: 1050px) {
+@media (max-width: 1120px) {
   .public-header {
     justify-content: space-between;
   }
@@ -128,5 +129,26 @@
   }
   .public-main {
     padding-block: 28px 40px;
+  }
+}
+@media (max-width: 450px) {
+  .public-header .brand {
+    gap: 7px;
+    max-width: 47%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .public-header .site-wordmark > span {
+    font-size: 18px;
+  }
+  .public-header .site-wordmark small {
+    display: none;
+  }
+  .public-header .site-domain {
+    font-size: 11px;
+  }
+  .public-header .public-account {
+    padding: 6px 8px;
+    font-size: 11px;
   }
 }

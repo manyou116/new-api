@@ -1,11 +1,12 @@
 import { useId, useState, type ReactNode } from 'react'
-import { ChevronDown, Image, Search, Sparkles } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toIntlLocale } from '@/i18n/languages'
 import type { PricingModel } from '@/lib/catalog'
 import { formatMoney, formatNumber } from '@/lib/format'
 import { ModelPrice, RequestPrice, useModelQuote } from './model-price'
-import { Button, EmptyState, Input } from './ui'
+import { modelCategory } from './service-picker'
+import { Button, EmptyState, SearchField } from './ui'
 import './model-price-list.css'
 
 const priceColumns = [
@@ -27,20 +28,19 @@ export function ModelPriceList(props: { models: PricingModel[]; group: string; p
   return (
     <div className="price-comparison">
       <div className="price-comparison-toolbar">
-        <div className="search-field">
-          <Search size={17} aria-hidden />
-          <Input
-            type="search"
-            aria-label={t('Search models')}
-            placeholder={t('Search models')}
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value)
-              setExpanded('')
-            }}
-          />
-        </div>
-        <span className="muted">{t('{{count}} models', { count: models.length })}</span>
+        <SearchField
+          label={t('Search models')}
+          value={search}
+          onValueChange={(value) => {
+            setSearch(value)
+            setExpanded('')
+          }}
+        />
+        <span className="muted">
+          {t(models.length === 1 ? '{{count}} model' : '{{count}} models', {
+            count: formatNumber(models.length, locale),
+          })}
+        </span>
       </div>
       <div className="price-comparison-unit">
         <span>{t('Current unit prices include the service plan multiplier.')}</span>
@@ -241,8 +241,7 @@ function ModelPriceRow(props: {
 }) {
   const { t } = useTranslation()
   const id = useId()
-  const isImage = props.model.supported_endpoint_types?.includes('image-generation')
-  const Icon = isImage ? Image : Sparkles
+  const category = modelCategory(props.model)
   return (
     <article
       className="price-comparison-item"
@@ -251,12 +250,10 @@ function ModelPriceRow(props: {
     >
       <div className="price-comparison-row">
         <div className="price-comparison-model">
-          <span className={`price-comparison-icon ${isImage ? 'image' : ''}`}>
-            <Icon size={17} aria-hidden />
-          </span>
+          <span className="price-comparison-icon" data-category={category} aria-hidden />
           <div>
             <h3 id={`${id}-name`}>{props.model.model_name}</h3>
-            <span>{isImage ? t('Image creation') : t('AI model')}</span>
+            <span>{category === 'image' ? t('Image creation') : t('AI model')}</span>
           </div>
         </div>
         <ModelPriceSummary
@@ -267,6 +264,7 @@ function ModelPriceRow(props: {
         <Button
           variant="ghost"
           className="price-comparison-toggle icon-button"
+          showTooltip
           aria-label={t('View pricing for {{model}}', { model: props.model.model_name })}
           aria-expanded={props.expanded}
           aria-controls={props.expanded ? `${id}-detail` : undefined}

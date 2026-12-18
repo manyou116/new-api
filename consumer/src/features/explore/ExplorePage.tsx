@@ -1,15 +1,18 @@
-import { useState } from 'react'
-import { ArrowUpRight, ImagePlus, MessageCircle, Search, Sparkles } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { ArrowUpRight, SearchX } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { formatNumber } from '@/lib/format'
 import { useCatalog } from '@/lib/catalog'
 import { toIntlLocale } from '@/i18n/languages'
-import { supportsKind } from '@/components/service-picker'
+import { modelCategory, supportsKind } from '@/components/service-picker'
 import {
+  Badge,
   Button,
   Checkbox,
+  CopyButton,
   EmptyState,
   ErrorState,
-  Input,
+  SearchField,
   LoadingState,
   Modal,
   PageHeader,
@@ -25,6 +28,7 @@ export default function ExplorePage() {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const catalog = useCatalog()
+  const searchInput = useRef<HTMLInputElement>(null)
   const [searchSelection, setSearchSelection] = useState({ intentKey: '', value: '' })
   const search =
     searchSelection.intentKey === catalog.intentKey ? searchSelection.value : catalog.requestedModel
@@ -56,6 +60,7 @@ export default function ExplorePage() {
   const detail = catalog.allModels.find((model) => model.model_name === detailName)
   const available = new Set(catalog.models.map((model) => model.model_name))
   const vendors = new Map(catalog.vendors.map((vendor) => [vendor.id, vendor.name]))
+  const detailVendor = detail?.vendor_id != null ? vendors.get(detail.vendor_id) : undefined
   const term = search.trim().toLowerCase()
   const filtered = catalog.allModels
     .filter((model) => {
@@ -71,11 +76,13 @@ export default function ExplorePage() {
     .sort((a, b) => a.model_name.localeCompare(b.model_name, locale, { numeric: true }))
   const pageSize = 12
   const visiblePage = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)))
+  const loading = catalog.metadataPending || (onlyAvailable && catalog.accessPending)
   let results = (
     <div className="model-catalog-grid">
       {filtered.slice((visiblePage - 1) * pageSize, visiblePage * pageSize).map((model) => {
         const isAvailable = available.has(model.model_name)
-        const isImage = supportsKind(model, 'image')
+        const category = modelCategory(model)
+        const isImage = category === 'image'
         const description = model.description?.trim()
         let availability = t(
           isAvailable ? 'Available in this group' : 'Not available in this group',
@@ -106,20 +113,15 @@ export default function ExplorePage() {
             </div>
           )
         }
-        let Icon = Sparkles
-        if (isImage) Icon = ImagePlus
-        else if (supportsKind(model, 'chat')) Icon = MessageCircle
         return (
           <article
             key={model.model_name}
             className="model-catalog-card"
             aria-label={model.model_name}
-            data-has-description={Boolean(description)}
+            data-category={category}
           >
             <div className="model-catalog-identity">
-              <span className={`model-catalog-icon ${isImage ? 'is-image' : ''}`}>
-                <Icon size={18} aria-hidden />
-              </span>
+              <span className="model-emblem" aria-hidden />
               <div>
                 <h2>
                   <Button
@@ -143,13 +145,13 @@ export default function ExplorePage() {
                 {availability}
               </span>
             </div>
-            <p className="model-catalog-description">
-              {description || t('No model description has been provided.')}
-            </p>
+            {description && <p className="model-catalog-description">{description}</p>}
             {price}
             <div className="model-catalog-footer">
               <div className="model-card-health">
-                {isAvailable && <ModelHealth model={model.model_name} group={catalog.group} />}
+                {isAvailable && (
+                  <ModelHealth model={model.model_name} group={catalog.group} image={isImage} />
+                )}
               </div>
               <Button
                 variant="ghost"
@@ -168,78 +170,96 @@ export default function ExplorePage() {
       })}
     </div>
   )
-  if (catalog.metadataPending) results = <LoadingState />
-  else if (catalog.metadataError)
+  if (catalog.metadataError)
     results = <ErrorState error={catalog.metadataError} retry={catalog.refetch} />
-  else if (onlyAvailable && catalog.accessPending) results = <LoadingState />
+  else if (loading) results = <LoadingState />
   else if (onlyAvailable && catalog.accessError)
     results = <ErrorState error={catalog.accessError} retry={catalog.refetch} />
   else if (!filtered.length)
     results = (
       <EmptyState
+        icon={SearchX}
         title={t('No models found')}
+        action={
+          (search || kind !== 'all') && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setSearchSelection({ intentKey: catalog.intentKey, value: '' })
+                setKind('all')
+                updateListing({ page: 1 })
+                searchInput.current?.focus()
+              }}
+            >
+              {t('Clear filters')}
+            </Button>
+          )
+        }
         description={t('Try another search or service plan.')}
       />
     )
   return (
-    <div className="page-stack model-discovery">
-      <div className="catalog-heading">
-        <PageHeader
-          title={t('Models and pricing')}
-          description={t('Find your model. Choose your service plan. Know what you pay.')}
-        />
-      </div>
-      <ServiceGroupOptions
-        value={catalog.group}
-        groups={catalog.groups}
-        onValueChange={catalog.setGroup}
+    <div className="page-stack page-compact model-discovery">
+      <PageHeader
+        compact
+        title={t('Models and pricing')}
+        actions={
+          <ServiceGroupOptions
+            value={catalog.group}
+            groups={catalog.groups}
+            onValueChange={catalog.setGroup}
+          />
+        }
       />
-      <div className="catalog-toolbar">
-        <div className="search-field">
-          <Search size={18} aria-hidden />
-          <Input
-            type="search"
-            aria-label={t('Search models')}
+      <div className="catalog-controls">
+        <div className="catalog-toolbar">
+          <SearchField
+            ref={searchInput}
+            label={t('Search models')}
             placeholder={t('Search models or capabilities…')}
             value={search}
-            onChange={(event) => {
-              setSearchSelection({ intentKey: catalog.intentKey, value: event.target.value })
+            onValueChange={(value) => {
+              setSearchSelection({ intentKey: catalog.intentKey, value })
               updateListing({ page: 1 })
             }}
           />
+          <div className="catalog-kind-filter segmented" role="group" aria-label={t('Model type')}>
+            {(['all', 'chat', 'image'] as const).map((value) => (
+              <Button
+                variant="ghost"
+                key={value}
+                aria-pressed={kind === value}
+                onClick={() => {
+                  setKind(value)
+                  updateListing({ page: 1 })
+                }}
+              >
+                {t({ all: 'All models', chat: 'Conversation', image: 'Image creation' }[value])}
+              </Button>
+            ))}
+          </div>
         </div>
-        <div className="catalog-kind-filter" aria-label={t('Model type')}>
-          {(['all', 'chat', 'image'] as const).map((value) => (
-            <Button
-              variant="ghost"
-              key={value}
-              aria-pressed={kind === value}
-              onClick={() => {
-                setKind(value)
-                updateListing({ page: 1 })
+        <div className="catalog-results-context">
+          <div role="status" aria-live="polite">
+            {loading
+              ? t('Checking model access…')
+              : t(filtered.length === 1 ? '{{count}} model' : '{{count}} models', {
+                  count: formatNumber(filtered.length, locale),
+                })}
+          </div>
+          <span className="catalog-scope">
+            {t('Prices and performance below are for the selected service group.')}
+          </span>
+          <label className="row catalog-available-filter">
+            <Checkbox
+              checked={onlyAvailable}
+              onCheckedChange={(checked) => {
+                updateListing({ onlyAvailable: checked, page: 1 })
               }}
-            >
-              {t({ all: 'All models', chat: 'Conversation', image: 'Image creation' }[value])}
-            </Button>
-          ))}
+            />
+            {t('Only available in this group')}
+          </label>
         </div>
-        <label className="row catalog-available-filter">
-          <Checkbox
-            checked={onlyAvailable}
-            onCheckedChange={(checked) => {
-              updateListing({ onlyAvailable: checked, page: 1 })
-            }}
-          />
-          {t('Only available in this group')}
-        </label>
-      </div>
-      <div className="catalog-results-context">
-        <span>
-          {catalog.accessPending
-            ? t('Checking model access…')
-            : t('{{count}} models', { count: filtered.length })}
-        </span>
-        <span>{t('Prices and performance below are for the selected service group.')}</span>
       </div>
       {results}
       {!catalog.metadataPending &&
@@ -257,6 +277,14 @@ export default function ExplorePage() {
         open={Boolean(detail)}
         onClose={() => setDetailSelection({ intentKey: catalog.intentKey, model: null })}
         title={detail?.model_name || t('Model details')}
+        titleAction={
+          detail && (
+            <>
+              <CopyButton value={detail.model_name} label={t('Copy model name')} iconOnly />
+              {detailVendor && <Badge>{detailVendor}</Badge>}
+            </>
+          )
+        }
         className="model-details-modal"
       >
         {detail && (

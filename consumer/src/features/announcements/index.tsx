@@ -14,6 +14,7 @@ import { useLocation } from '@tanstack/react-router'
 import { Bell, Megaphone } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, EmptyState, ErrorState, LoadingState, Modal } from '@/components/ui'
+import { toIntlLocale } from '@/i18n/languages'
 import { request } from '@/lib/api'
 import { formatDate, formatNumber } from '@/lib/format'
 import { useStatus } from '@/lib/status'
@@ -54,13 +55,13 @@ export function AnnouncementButton() {
           ? t('Announcements, {{count}} unread', { count: announcements.unread })
           : t('Announcements')
       }
-      title={t('Announcements')}
+      showTooltip
       onClick={announcements.open}
     >
       <Bell size={19} aria-hidden />
       {announcements.unread > 0 && (
         <span className="announcement-count" aria-hidden>
-          {formatNumber(announcements.unread, i18n.language)}
+          {formatNumber(announcements.unread, toIntlLocale(i18n.resolvedLanguage || i18n.language))}
         </span>
       )}
     </Button>
@@ -195,6 +196,7 @@ export function AnnouncementsProvider(props: { children: ReactNode }) {
     else
       content = (
         <EmptyState
+          icon={Bell}
           title={t('No system notice right now')}
           description={t('New notices will appear here.')}
         />
@@ -210,7 +212,7 @@ export function AnnouncementsProvider(props: { children: ReactNode }) {
           <article key={item.key} className={`announcement-item announcement-item-${item.type}`}>
             {Number.isFinite(item.date) && (
               <time dateTime={new Date(item.date).toISOString()}>
-                {formatDate(item.date / 1000, i18n.language)}
+                {formatDate(item.date / 1000, toIntlLocale(i18n.resolvedLanguage || i18n.language))}
               </time>
             )}
             <AnnouncementContent content={item.content} />
@@ -226,6 +228,7 @@ export function AnnouncementsProvider(props: { children: ReactNode }) {
   } else {
     content = (
       <EmptyState
+        icon={Megaphone}
         title={t('No platform updates yet')}
         description={t('New notices will appear here.')}
       />

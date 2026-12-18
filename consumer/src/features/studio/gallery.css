@@ -1,7 +1,7 @@
 .studio-results .library-page,
 .library-page {
   min-width: 0;
-  gap: 10px;
+  gap: 12px;
 }
 .library-page .studio-results-heading {
   display: flex;
@@ -10,10 +10,13 @@
   justify-content: space-between;
   margin: 0;
   gap: 8px;
+  align-self: center;
+  margin-right: 8px;
 }
 .library-page .studio-results-heading h2 {
   margin: 0;
-  font-size: 21px;
+  font-size: 19px;
+  font-weight: 600;
 }
 .library-page .library-options-button {
   width: 32px;
@@ -33,22 +36,17 @@
 .library-page .library-toolbar > .field {
   min-width: 0;
   flex: 1 1 170px;
-  max-width: 280px;
+  max-width: 270px;
 }
 .library-page .library-filter-tabs {
   min-width: 0;
+  margin-left: auto;
 }
 .library-page .library-toolbar > .button {
   flex-shrink: 0;
   width: 40px;
   height: 40px;
   position: relative;
-}
-.library-page .library-toolbar > .button[aria-busy='true'] > .spin {
-  position: absolute;
-}
-.library-page .library-toolbar > .button[aria-busy='true'] > svg:not(.spin) {
-  visibility: hidden;
 }
 .library-page .library-summary-row {
   position: relative;
@@ -58,6 +56,9 @@
   flex-wrap: wrap;
   gap: 6px 12px;
   min-height: 24px;
+}
+.library-page .library-summary-row:has(> .studio-page-status:only-child:empty) {
+  display: none;
 }
 .library-page .library-summary {
   gap: 6px 12px;
@@ -109,16 +110,6 @@
   gap: 6px 12px;
   justify-content: flex-start;
 }
-.library-page .library-selection .button[aria-busy='true'] {
-  position: relative;
-}
-.library-page .library-selection .button[aria-busy='true'] > .spin {
-  position: absolute;
-  inset-inline-start: 12px;
-}
-.library-page .library-selection .button[aria-busy='true'] > svg:not(.spin) {
-  visibility: hidden;
-}
 .library-page .library-selection-notice {
   flex-basis: 100%;
   margin: 0;
@@ -129,6 +120,12 @@
 }
 .library-page .library-maintenance > .row {
   flex-wrap: wrap;
+}
+@media (max-width: 1060px) {
+  .library-page .studio-results-heading {
+    width: 100%;
+    margin-right: 0;
+  }
 }
 @media (max-width: 600px) {
   .studio-results .library-page .library-toolbar > .field,
@@ -165,7 +162,7 @@
   max-height: 300px;
 }
 .collection-picker-popup .search-select-option {
-  padding: 9px 10px;
+  padding-block: 9px;
   min-height: 44px;
 }
 .collection-picker-popup .search-select-option-copy strong,
@@ -192,4 +189,8 @@
   height: 28px;
   min-height: 28px;
   padding: 4px;
+}
+
+.library-page > .state .empty-illustration {
+  background-image: url('./prints.svg');
 }

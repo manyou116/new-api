@@ -2,12 +2,14 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Modal } from '@/components/ui'
 import { toIntlLocale } from '@/i18n/languages'
-import { DayPicker } from 'react-day-picker'
-import { enUS, zhCN, zhTW, fr, ja, ru, vi } from 'react-day-picker/locale'
+import { CalendarDays, Clock3 } from 'lucide-react'
+import { Calendar } from '@/components/calendar'
 import { SearchSelect } from '@/components/search-select'
-import 'react-day-picker/style.css'
 
-import './date-time-picker.css'
+const halfHours = Array.from(
+  { length: 48 },
+  (_, index) => `${String(Math.floor(index / 2)).padStart(2, '0')}:${index % 2 ? '30' : '00'}`,
+)
 
 export interface DateTimePickerProps {
   value: string
@@ -35,6 +37,10 @@ export function DateTimePicker(props: DateTimePickerProps) {
   const [time, setTime] = useState('12:00')
   const [error, setError] = useState(false)
   const value = props.value ? new Date(props.value) : null
+  const savedTime = props.value.slice(11, 16)
+  // A saved expiration can be precise to the minute. Keep it available throughout the draft.
+  const times =
+    savedTime && !halfHours.includes(savedTime) ? [...halfHours, savedTime].sort() : halfHours
   return (
     <div className="date-time-picker">
       <label
@@ -46,16 +52,20 @@ export function DateTimePicker(props: DateTimePickerProps) {
       <Button
         id={props.id || generatedId}
         variant="secondary"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className="date-time-trigger"
         disabled={props.disabled}
         aria-describedby={props['aria-describedby']}
         aria-invalid={props['aria-invalid']}
         onClick={() => {
           setDate(value && Number.isFinite(value.getTime()) ? value : undefined)
-          setTime(props.value.slice(11, 16) || '12:00')
+          setTime(savedTime || '12:00')
           setError(false)
           setOpen(true)
         }}
       >
+        <CalendarDays size={16} aria-hidden />
         {props.triggerLabel ||
           (value && Number.isFinite(value.getTime())
             ? value.toLocaleString(toIntlLocale(i18n.resolvedLanguage || i18n.language))
@@ -68,16 +78,14 @@ export function DateTimePicker(props: DateTimePickerProps) {
         title={props.title || props.label}
       >
         <div className="stack">
-          <DayPicker
+          <Calendar
             mode="single"
             selected={date}
             defaultMonth={date}
-            onSelect={setDate}
-            locale={
-              ({ zh: zhCN, 'zh-TW': zhTW, fr, ja, ru, vi } as Record<string, typeof enUS>)[
-                i18n.resolvedLanguage || i18n.language
-              ] || enUS
-            }
+            onSelect={(next) => {
+              setDate(next)
+              setError(false)
+            }}
             disabled={[
               ...(props.min
                 ? [{ before: new Date(new Date(props.min).setHours(0, 0, 0, 0)) }]
@@ -87,17 +95,24 @@ export function DateTimePicker(props: DateTimePickerProps) {
           />
           <SearchSelect
             label={t('Time')}
+            gridColumns={4}
+            popupClassName="time-options"
+            searchPlaceholder={t('Search {{label}}', { label: t('Time') })}
             value={time}
-            onValueChange={setTime}
-            options={[
-              ...(!/^[0-2][0-9]:(00|30)$/.test(time) ? [{ value: time, label: time }] : []),
-              ...Array.from({ length: 48 }, (_, index) => {
-                const value = `${String(Math.floor(index / 2)).padStart(2, '0')}:${index % 2 ? '30' : '00'}`
-                return { value, label: value }
-              }),
-            ]}
+            onValueChange={(next) => {
+              setTime(next)
+              setError(false)
+            }}
+            options={times.map((value) => ({
+              value,
+              label: value,
+              searchText: value.replace(':', ''),
+            }))}
           />
-          <p className="field-hint">{t('Uses your device time zone.')}</p>
+          <p className="field-hint calendar-zone">
+            <Clock3 size={14} aria-hidden />
+            {t('Uses your device time zone.')}
+          </p>
           {error && (
             <p role="alert" className="field-error">
               {props.validationMessage ||

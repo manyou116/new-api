@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { KeyRound, Plus } from 'lucide-react'
+import { KeyRound, Plus, SearchX } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -12,7 +12,7 @@ import {
   CopyButton,
   EmptyState,
   ErrorState,
-  Input,
+  SearchField,
   LoadingState,
   Modal,
   PageHeader,
@@ -24,7 +24,6 @@ import { Pagination } from '@/components/pagination'
 import { toIntlLocale } from '@/i18n/languages'
 import { useStatus } from '@/lib/status'
 import { useSession } from '@/lib/session'
-import '../wallet/wallet.css'
 import { KeyEditor } from './KeyEditor'
 import { KeyModelsDialog } from './KeyModelsDialog'
 import { APIAddressSelector } from './APIAddressSelector'
@@ -105,6 +104,27 @@ export default function KeysPage() {
       setRevealing(null)
     }
   }
+  function updateSearch(value: string) {
+    setSearch(value)
+    setSearchError('')
+    if (!value && filter) {
+      setFilter('')
+      setPage(1)
+    }
+  }
+  const firstKey = !filter && page === 1 && keys.data?.total === 0 && !keys.data.items.length
+  const createKey = (
+    <Button
+      disabled={!site.data?.quota_per_unit}
+      onClick={() => {
+        setEditing(null)
+        setNotice('')
+      }}
+    >
+      <Plus size={16} />
+      {t('Create a key')}
+    </Button>
+  )
   return (
     <div className="page-stack page-compact keys-page">
       <PageHeader
@@ -114,16 +134,7 @@ export default function KeysPage() {
         actions={
           <>
             <IntegrationGuide />
-            <Button
-              disabled={!site.data?.quota_per_unit}
-              onClick={() => {
-                setEditing(null)
-                setNotice('')
-              }}
-            >
-              <Plus size={16} />
-              {t('Create a key')}
-            </Button>
+            {!keys.isPending && !firstKey && createKey}
           </>
         }
       />
@@ -139,45 +150,46 @@ export default function KeysPage() {
             </span>
           </div>
         )}
-      <form
-        role="search"
-        aria-label={t('Search keys')}
-        className="keys-toolbar"
-        onSubmit={(event) => {
-          event.preventDefault()
-          const name = search.trim()
-          setSearchError('')
-          if (
-            name.includes('%') ||
-            (!exactSearch && name && new TextEncoder().encode(name).length < 2)
-          ) {
-            setSearchError(
-              'Use at least two characters for partial search. The % wildcard is not accepted here.',
-            )
-            return
-          }
-          setFilter(name && !exactSearch ? `%${name}%` : name)
-          setPage(1)
-        }}
-      >
-        <Input
-          className="keys-search-input"
+      {(filter || (keys.data && !firstKey)) && (
+        <form
+          role="search"
           aria-label={t('Search keys')}
-          placeholder={t('Search by name')}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-        <Button variant="secondary" type="submit">
-          {t('Search')}
-        </Button>
-        <label className="row keys-exact-search">
-          <Checkbox checked={exactSearch} onCheckedChange={setExactSearch} />
-          {t('Exact name match')}
-        </label>
-        <span role="status" className="keys-search-status" data-testid="keys-page-status">
-          {keys.isPlaceholderData ? t('Loading…') : null}
-        </span>
-      </form>
+          className="keys-toolbar"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const name = search.trim()
+            setSearchError('')
+            if (
+              name.includes('%') ||
+              (!exactSearch && name && new TextEncoder().encode(name).length < 2)
+            ) {
+              setSearchError(
+                'Use at least two characters for partial search. The % wildcard is not accepted here.',
+              )
+              return
+            }
+            setFilter(name && !exactSearch ? `%${name}%` : name)
+            setPage(1)
+          }}
+        >
+          <SearchField
+            label={t('Search keys')}
+            placeholder={t('Search by name')}
+            value={search}
+            onValueChange={updateSearch}
+          />
+          <Button variant="secondary" type="submit">
+            {t('Search')}
+          </Button>
+          <label className="row keys-exact-search">
+            <Checkbox checked={exactSearch} onCheckedChange={setExactSearch} />
+            {t('Exact name match')}
+          </label>
+          <span role="status" className="keys-search-status" data-testid="keys-page-status">
+            {keys.isPlaceholderData ? t('Loading…') : null}
+          </span>
+        </form>
+      )}
       {searchError && (
         <p role="alert" className="field-error">
           {t(searchError)}
@@ -189,8 +201,19 @@ export default function KeysPage() {
       )}
       {keys.isPending && <LoadingState />}
       {keys.isError && <ErrorState error={keys.error} retry={() => void keys.refetch()} />}
-      {keys.data?.items.length === 0 && (
+      {!keys.isError && keys.data?.items.length === 0 && (
         <EmptyState
+          illustration={firstKey}
+          icon={SearchX}
+          action={
+            firstKey ? (
+              createKey
+            ) : filter ? (
+              <Button variant="secondary" onClick={() => updateSearch('')}>
+                {t('Clear filters')}
+              </Button>
+            ) : undefined
+          }
           title={filter ? t('No keys found') : t('Your first connection starts here')}
           description={
             filter
@@ -199,109 +222,116 @@ export default function KeysPage() {
           }
         />
       )}
-      <div className="stack">
-        {keys.data?.items.map((key) => {
-          const expired =
-            key.status === 3 || (key.expired_time !== -1 && key.expired_time <= Date.now() / 1000)
-          const exhausted = key.status === 4 || (!key.unlimited_quota && key.remain_quota <= 0)
-          let state = 'Active'
-          if (key.status === 2) state = 'Inactive'
-          else if (expired) state = 'Expired'
-          else if (exhausted) state = 'Budget exhausted'
-          return (
-            <Card key={key.id} className="key-card">
-              <div className="row">
-                <KeyRound size={22} />
-                <div className="grow">
+      {!!keys.data?.items.length && (
+        <div className="stack key-list">
+          {keys.data.items.map((key) => {
+            const expired =
+              key.status === 3 || (key.expired_time !== -1 && key.expired_time <= Date.now() / 1000)
+            const exhausted = key.status === 4 || (!key.unlimited_quota && key.remain_quota <= 0)
+            let state = 'Active'
+            if (key.status === 2) state = 'Inactive'
+            else if (expired) state = 'Expired'
+            else if (exhausted) state = 'Budget exhausted'
+            return (
+              <Card key={key.id} className="key-card">
+                <div className="key-identity">
+                  <span className="key-icon" data-active={state === 'Active'}>
+                    <KeyRound size={19} aria-hidden />
+                  </span>
                   <strong>{key.name || t('Untitled key')}</strong>
                   <p className="muted key-mask">sk-{key.key}</p>
+                  <div className="key-statuses" data-active={state === 'Active'}>
+                    <Badge>{t(state)}</Badge>
+                  </div>
                 </div>
-                <div className="key-statuses">
-                  <Badge>{t(state)}</Badge>
+                <div className="key-facts">
+                  <span>
+                    {t('Service group')}: <strong>{key.group || t('Account default')}</strong>
+                  </span>
+                  <span className={expired ? 'key-expired' : undefined}>
+                    {t('Expires')}:{' '}
+                    {key.expired_time === -1
+                      ? t('Never')
+                      : formatDate(
+                          key.expired_time,
+                          toIntlLocale(i18n.resolvedLanguage || i18n.language),
+                        )}
+                  </span>
                 </div>
-              </div>
-              <div className="key-facts">
-                <span>
-                  {t('Service group')}: <strong>{key.group || t('Account default')}</strong>
-                </span>
-                <span className={expired ? 'key-expired' : undefined}>
-                  {t('Expires')}:{' '}
-                  {key.expired_time === -1
-                    ? t('Never')
-                    : formatDate(
-                        key.expired_time,
-                        toIntlLocale(i18n.resolvedLanguage || i18n.language),
-                      )}
-                </span>
-              </div>
-              <KeyQuota apiKey={key} />
-              <div className="row key-actions">
-                <Link
-                  to="/usage"
-                  search={{ token_id: key.id, token_label: key.name || undefined }}
-                  className="button button-secondary"
-                  aria-label={t('View usage records for {{name}}', {
-                    name: key.name || t('Untitled key'),
-                  })}
-                >
-                  {t('View usage records')}
-                </Link>
-                <Button
-                  variant="secondary"
-                  disabled={keys.isPlaceholderData}
-                  onClick={() => setViewingModels(key)}
-                >
-                  {t('View supported models and prices')}
-                </Button>
-                <Button
-                  variant="secondary"
-                  busy={revealing === key.id}
-                  disabled={revealing !== null || keys.isPlaceholderData}
-                  onClick={() => void reveal(key)}
-                >
-                  {t('Reveal key')}
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={key.status !== 1 || expired || exhausted}
-                  onClick={() => setImporting(key)}
-                >
-                  {t('Import into CC Switch')}
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={!site.data?.quota_per_unit || keys.isPlaceholderData}
-                  onClick={() => {
-                    setEditing(key)
-                    catalog.setGroup(key.group || session.user?.group || 'default')
-                  }}
-                >
-                  {t('Edit')}
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={
-                    keys.isPlaceholderData ||
-                    status.isPending ||
-                    (key.status !== 1 && (expired || exhausted))
-                  }
-                  onClick={() => status.mutate(key)}
-                >
-                  {t(key.status === 1 ? 'Disable' : 'Enable')}
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={keys.isPlaceholderData}
-                  onClick={() => setDeleting(key)}
-                >
-                  {t('Delete')}
-                </Button>
-              </div>
-            </Card>
-          )
-        })}
-      </div>
-      {keys.data && (
+                <KeyQuota apiKey={key} />
+                <div className="row key-actions">
+                  <div className="row">
+                    <Link
+                      to="/usage"
+                      search={{ token_id: key.id, token_label: key.name || undefined }}
+                      className="button button-secondary"
+                      aria-label={t('View usage records for {{name}}', {
+                        name: key.name || t('Untitled key'),
+                      })}
+                    >
+                      {t('View usage records')}
+                    </Link>
+                    <Button
+                      variant="secondary"
+                      disabled={keys.isPlaceholderData}
+                      onClick={() => setViewingModels(key)}
+                    >
+                      {t('View supported models and prices')}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      busy={revealing === key.id}
+                      disabled={revealing !== null || keys.isPlaceholderData}
+                      onClick={() => void reveal(key)}
+                    >
+                      {t('Reveal key')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      disabled={key.status !== 1 || expired || exhausted}
+                      onClick={() => setImporting(key)}
+                    >
+                      {t('Import into CC Switch')}
+                    </Button>
+                  </div>
+                  <div className="row key-management">
+                    <Button
+                      variant="ghost"
+                      disabled={!site.data?.quota_per_unit || keys.isPlaceholderData}
+                      onClick={() => {
+                        setEditing(key)
+                        catalog.setGroup(key.group || session.user?.group || 'default')
+                      }}
+                    >
+                      {t('Edit')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      disabled={
+                        keys.isPlaceholderData ||
+                        status.isPending ||
+                        (key.status !== 1 && (expired || exhausted))
+                      }
+                      onClick={() => status.mutate(key)}
+                    >
+                      {t(key.status === 1 ? 'Disable' : 'Enable')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      disabled={keys.isPlaceholderData}
+                      className="key-delete"
+                      onClick={() => setDeleting(key)}
+                    >
+                      {t('Delete')}
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+            )
+          })}
+        </div>
+      )}
+      {keys.data && (keys.data.total > 0 || page > 1) && (
         <Pagination
           page={page}
           pageSize={pageSize}
