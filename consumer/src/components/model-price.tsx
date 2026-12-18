@@ -406,7 +406,10 @@ export function PriceExplanation(props: {
                 const cost = quantity === undefined ? undefined : (quantity / 1_000_000) * rate
                 return (
                   <tr key={key}>
-                    <th scope="row">{t(label)}{key === 'cc12h' && ' (12h)'}</th>
+                    <th scope="row">
+                      {t(label)}
+                      {key === 'cc12h' && ' (12h)'}
+                    </th>
                     <td>{quantity === undefined ? '—' : formatNumber(quantity, locale)}</td>
                     <td>
                       {formatDisplayCurrencyFromUSD(rate, props.siteStatus, locale, {
@@ -432,7 +435,10 @@ export function PriceExplanation(props: {
         <dl className="details-list">
           {unitPrices.map(({ key, label, rate }) => (
             <div key={key}>
-              <dt>{t(label)}{key === 'cc12h' && ' (12h)'}</dt>
+              <dt>
+                {t(label)}
+                {key === 'cc12h' && ' (12h)'}
+              </dt>
               <dd>
                 {t('{{price}} per million tokens', { price: formatMoney(rate, 'USD', locale) })}
               </dd>

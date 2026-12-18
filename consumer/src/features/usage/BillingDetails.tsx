@@ -94,7 +94,10 @@ export function BillingDetails(props: { other: string; amount?: string; siteStat
           if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
           return (
             <div key={key}>
-              <dt>{t(label)}{key.endsWith('12h') && ' (12h)'}</dt>
+              <dt>
+                {t(label)}
+                {key.endsWith('12h') && ' (12h)'}
+              </dt>
               <dd>{formatNumber(value, locale)}</dd>
             </div>
           )
@@ -110,7 +113,10 @@ export function BillingDetails(props: { other: string; amount?: string; siteStat
           if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
           return (
             <div key={key}>
-              <dt>{t(label)}{key.endsWith('12h') && ' (12h)'}</dt>
+              <dt>
+                {t(label)}
+                {key.endsWith('12h') && ' (12h)'}
+              </dt>
               <dd>{formatNumber(value, locale)}×</dd>
             </div>
           )
@@ -169,7 +175,10 @@ export function BillingDetails(props: { other: string; amount?: string; siteStat
               if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
               return (
                 <div key={key}>
-                  <dt>{t(label)}{key.endsWith('12h') && ' (12h)'}</dt>
+                  <dt>
+                    {t(label)}
+                    {key.endsWith('12h') && ' (12h)'}
+                  </dt>
                   <dd>{formatNumber(value, locale)}</dd>
                 </div>
               )

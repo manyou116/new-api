@@ -164,15 +164,23 @@ export function usageCache(other: string, promptTokens?: number) {
   let write = recordedTokenCount(details.cache_write_tokens)
   if (
     write === undefined &&
-    (short !== undefined || long !== undefined || twelveHour !== undefined || aggregate !== undefined)
+    (short !== undefined ||
+      long !== undefined ||
+      twelveHour !== undefined ||
+      aggregate !== undefined)
   ) {
     // TTL counts are parts of the aggregate, not additional tokens.
-    write = recordedTokenCount(Math.max(aggregate ?? 0, (short ?? 0) + (long ?? 0) + (twelveHour ?? 0)))
+    write = recordedTokenCount(
+      Math.max(aggregate ?? 0, (short ?? 0) + (long ?? 0) + (twelveHour ?? 0)),
+    )
   }
   const billedWrite = recordedTokenCount(values.cc)
   const billedHour = recordedTokenCount(values.cc1h)
   const billedTwelveHours = recordedTokenCount(values.cc12h)
-  if (write === undefined && (billedWrite !== undefined || billedHour !== undefined || billedTwelveHours !== undefined)) {
+  if (
+    write === undefined &&
+    (billedWrite !== undefined || billedHour !== undefined || billedTwelveHours !== undefined)
+  ) {
     const totalWrite = (billedWrite ?? 0) + (billedHour ?? 0) + (billedTwelveHours ?? 0)
     if (totalWrite > 0 || details.image_cache_tokens !== undefined)
       write = recordedTokenCount(totalWrite)
@@ -181,7 +189,8 @@ export function usageCache(other: string, promptTokens?: number) {
   const prompt = recordedTokenCount(promptTokens)
   if (total === undefined && prompt !== undefined) {
     const anthropic = details.usage_semantic === 'anthropic' || details.claude === true
-    const legacyConverted = !details.usage_semantic && ((short ?? 0) > 0 || (long ?? 0) > 0 || (twelveHour ?? 0) > 0)
+    const legacyConverted =
+      !details.usage_semantic && ((short ?? 0) > 0 || (long ?? 0) > 0 || (twelveHour ?? 0) > 0)
     if (anthropic) {
       if (read !== undefined && write !== undefined)
         total = recordedTokenCount(prompt + read + write)
