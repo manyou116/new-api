@@ -9,14 +9,12 @@ import (
 	"golang.org/x/oauth2"
 	"gorm.io/gorm"
 	"html"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/QuantumNous/new-api/setting/frontend_setting"
@@ -24,126 +22,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestRollingFrontendAssets(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	store := t.TempDir()
-	t.Setenv("FRONTEND_ASSET_STORE", store)
-	t.Setenv("CONSUMER_FRONTEND_PREVIOUS_DIRS", "")
-	t.Setenv("LEGACY_FRONTEND_PREVIOUS_DIRS", "")
-	previous := t.TempDir()
-	next := t.TempDir()
-	for _, entry := range []struct {
-		dir, file, body string
-	}{
-		{previous, "static/js/async/zk.2ae56c665e.js", "old chunk"},
-		{next, "static/js/index.39527c4099.js", "new entry"},
-		{next, "static/css/index.789aa16771.css", "body {color: black}"},
-		{next, "static/js/env.js", "private"},
-		{next, "static/js/index.39527c4099.js.map", "source map"},
-	} {
-		target := filepath.Join(entry.dir, entry.file)
-		require.NoError(t, os.MkdirAll(filepath.Dir(target), 0700))
-		require.NoError(t, os.WriteFile(target, []byte(entry.body), 0600))
-	}
-	require.NoError(t, os.Symlink(filepath.Join(next, "static/js/env.js"), filepath.Join(next, "static/js/link.aaaaaaaaaa.js")))
-	legacyOld := fstest.MapFS{"web/dist/static/js/index.65b208ef42.js": {Data: []byte("old console")}}
-	legacyNew := fstest.MapFS{"web/dist/static/js/index.ffd4c4c8eb.js": {Data: []byte("new console")}}
-	t.Setenv("CONSUMER_FRONTEND_DIR", previous)
-	require.NoError(t, PublishFrontendAssets(legacyOld))
-	server := gin.New()
-	SetWebRouter(server, WebAssets{IndexPage: []byte("console")}, func(c *gin.Context) { c.Next() })
-	request := func(method, target string) *httptest.ResponseRecorder {
-		response := httptest.NewRecorder()
-		server.ServeHTTP(response, httptest.NewRequest(method, target, nil))
-		return response
-	}
-	missing := request(http.MethodGet, "/_factory/static/js/index.39527c4099.js")
-	require.Equal(t, http.StatusNotFound, missing.Code)
-	assert.Contains(t, missing.Header().Get("Cache-Control"), "no-store")
-
-	// The first replica is already running when the second publishes its files.
-	t.Setenv("CONSUMER_FRONTEND_DIR", next)
-	require.NoError(t, PublishFrontendAssets(legacyNew))
-	require.NoError(t, PublishFrontendAssets(legacyNew))
-	require.NoError(t, os.RemoveAll(filepath.Join(previous, "static")))
-	for _, tc := range []struct {
-		local, target, body, mime string
-	}{
-		{previous, "/_factory/static/js/index.39527c4099.js", "new entry", "javascript"},
-		{previous, "/_factory/static/css/index.789aa16771.css", "body {color: black}", "text/css"},
-		{previous, "/static/js/index.ffd4c4c8eb.js", "new console", "javascript"},
-		{next, "/_factory/static/js/async/zk.2ae56c665e.js", "old chunk", "javascript"},
-		{next, "/app/static/js/async/zk.2ae56c665e.js", "old chunk", "javascript"},
-		{next, "/static/js/index.65b208ef42.js", "old console", "javascript"},
-	} {
-		t.Setenv("CONSUMER_FRONTEND_DIR", tc.local)
-		got := request(http.MethodGet, tc.target)
-		require.Equal(t, http.StatusOK, got.Code, tc.target)
-		assert.Equal(t, tc.body, got.Body.String(), tc.target)
-		assert.Contains(t, got.Header().Get("Content-Type"), tc.mime)
-		assert.Contains(t, got.Header().Get("Cache-Control"), "public")
-		head := request(http.MethodHead, tc.target)
-		assert.Equal(t, http.StatusOK, head.Code)
-		assert.Empty(t, head.Body.String())
-	}
-	t.Setenv("CONSUMER_FRONTEND_DIR", previous)
-	for _, target := range []string{
-		"/_factory/static/js/index.ffd4c4c8eb.js", "/static/js/index.39527c4099.js",
-		"/_factory/static/js/env.js", "/_factory/static/js/link.aaaaaaaaaa.js",
-		"/_factory/static/js/index.39527c4099.js.map", "/_factory/static/../index.html",
-	} {
-		assert.Equal(t, http.StatusNotFound, request(http.MethodGet, target).Code, target)
-	}
-	// A failed publish must not invalidate the last complete build.
-	require.Error(t, PublishFrontendAssets(legacyOld))
-	assert.Equal(t, "new entry", request(http.MethodGet, "/_factory/static/js/index.39527c4099.js").Body.String())
-	t.Setenv("FRONTEND_ASSET_STORE", "")
-	require.NoError(t, PublishFrontendAssets(nil))
-	assert.Equal(t, http.StatusNotFound, request(http.MethodGet, "/_factory/static/js/index.39527c4099.js").Code)
-}
-
-func TestFrontendAssetRetentionAcrossInfrequentDeploys(t *testing.T) {
-	store := t.TempDir()
-	t.Setenv("FRONTEND_ASSET_STORE", store)
-	t.Setenv("CONSUMER_FRONTEND_DIR", "")
-	t.Setenv("LEGACY_FRONTEND_PREVIOUS_DIRS", "")
-	// Three builds have been retired, but the two most recent of them may
-	// still be needed for rollback. The fourth build is being deployed now.
-	hashes := []string{"aaaa111111", "bbbb222222", "cccc333333", "dddd444444"}
-	for i, hash := range hashes {
-		name := "static/js/index." + hash + ".js"
-		build := fstest.MapFS{"web/dist/" + name: {Data: []byte(hash)}}
-		require.NoError(t, PublishFrontendAssets(build))
-		if i == len(hashes)-1 {
-			continue
-		}
-		// Backdate only the snapshot containing this entry.
-		age := time.Now().AddDate(0, 0, i-30)
-		require.NoError(t, filepath.WalkDir(store, func(dir string, entry fs.DirEntry, err error) error {
-			if err != nil || !entry.IsDir() {
-				return err
-			}
-			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-				return os.Chtimes(dir, age, age)
-			}
-			return nil
-		}))
-	}
-	server := gin.New()
-	SetWebRouter(server, WebAssets{IndexPage: []byte("console")}, func(c *gin.Context) { c.Next() })
-	for i, hash := range hashes {
-		got := httptest.NewRecorder()
-		server.ServeHTTP(got, httptest.NewRequest(http.MethodGet, "/static/js/index."+hash+".js", nil))
-		if i == 0 {
-			assert.Equal(t, http.StatusNotFound, got.Code)
-			assert.Contains(t, got.Header().Get("Cache-Control"), "no-store")
-			continue
-		}
-		assert.Equal(t, http.StatusOK, got.Code)
-		assert.Equal(t, hash, got.Body.String())
-	}
-}
 
 func TestFrontendInitialTitleUsesSiteSettings(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -242,6 +120,9 @@ func TestFrontendRouting(t *testing.T) {
 			if tc.status == http.StatusNotFound {
 				assert.NotContains(t, w.Body.String(), "consumer")
 				assert.NotContains(t, w.Body.String(), "legacy")
+				if strings.HasPrefix(tc.path, "/_factory/") {
+					assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+				}
 			} else {
 				assert.Equal(t, tc.body, w.Body.String())
 			}

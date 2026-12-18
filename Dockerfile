@@ -21,6 +21,20 @@ ARG PUBLIC_SITE_LOGO_URL
 ARG PUBLIC_DEFAULT_LANGUAGE
 RUN bun run build
 
+# Package both frontends for Nginx from the same builds the gateway serves.
+FROM builder AS nginx-static
+WORKDIR /export
+COPY --from=consumer-builder /build/consumer/dist/static ./_factory/static
+COPY --from=consumer-builder /build/consumer/dist/favicon.svg ./_factory/favicon.svg
+RUN cp -r /build/web/dist/static /build/web/dist/favicon.ico . \
+    && find static _factory/static -type f -name '*.map' -delete \
+    && chmod -R u=rwX,go=rX static _factory favicon.ico \
+    && find static _factory/static -type f -exec sha256sum {} + > /assets.sha256 \
+    && grep -Eq '  static/js/index\.[0-9a-f]+\.js$' /assets.sha256 \
+    && grep -Eq '  _factory/static/js/index\.[0-9a-f]+\.js$' /assets.sha256 \
+    && sha256sum favicon.ico _factory/favicon.svg > /icons.sha256 \
+    && tar -czf /assets.tar.gz static _factory favicon.ico
+
 FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS builder2
 ENV GO111MODULE=on CGO_ENABLED=0 GOWORK=off
 
@@ -54,8 +68,9 @@ RUN apt-get update \
 COPY --from=builder2 /build/new-api /
 COPY --from=consumer-builder /build/consumer/dist /opt/new-api/consumer
 ENV CONSUMER_FRONTEND_DIR=/opt/new-api/consumer
-# Replicas sharing /data can serve each other's hashed chunks during a rollout.
-ENV FRONTEND_ASSET_STORE=/data/frontend-assets
+COPY --from=nginx-static /assets.tar.gz /assets.sha256 /icons.sha256 /opt/new-api/
+# The external Nginx deployment opts in on the app service only.
+COPY --chmod=755 deploy/nginx-static/entrypoint.sh /opt/new-api/entrypoint.sh
 COPY LICENSE NOTICE THIRD-PARTY-LICENSES.md /licenses/
 EXPOSE 3000
 WORKDIR /data
