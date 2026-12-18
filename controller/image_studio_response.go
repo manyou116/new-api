@@ -244,6 +244,7 @@ func (writer *imageStudioResponseWriter) Process() (any, *dto.Usage, error) {
 	for _, key := range imageStudioBase64Keys {
 		delete(image, key)
 	}
+	delete(image, "encrypted_edit_state")
 	delete(image, "url")
 	delete(image, "upstream_url")
 
@@ -391,10 +392,14 @@ func scanImageStudioResponse(file *os.File) ([]byte, imageStudioBase64Capture, e
 				}
 				frame.state = imageStudioJSONValue
 			case imageStudioJSONValue:
-				if frame.imageDataObject && isImageStudioBase64Key(frame.key) {
-					if value != '"' || captures > 0 {
-						return nil, capture, errors.New("image response must contain exactly one base64 image")
-					}
+				isImage := frame.imageDataObject && isImageStudioBase64Key(frame.key)
+				if isImage && (value != '"' || captures > 0) {
+					return nil, capture, errors.New("image response must contain exactly one base64 image")
+				}
+				// GPT Image can return an opaque edit state as large as the image.
+				// Studio edits use the saved asset, so only retain the image's byte range.
+				isEditState := frame.imageDataObject && frame.key == "encrypted_edit_state" && value == '"'
+				if isImage || isEditState {
 					if err := writeByte('"'); err != nil {
 						return nil, capture, err
 					}
@@ -406,8 +411,10 @@ func scanImageStudioResponse(file *os.File) ([]byte, imageStudioBase64Capture, e
 					if err := writeByte('"'); err != nil {
 						return nil, capture, err
 					}
-					capture = imageStudioBase64Capture{start: start, length: end - start}
-					captures++
+					if isImage {
+						capture = imageStudioBase64Capture{start: start, length: end - start}
+						captures++
+					}
 					frame.state = imageStudioJSONCommaOrEnd
 					continue
 				}
@@ -554,14 +561,25 @@ func skipImageStudioJSONString(reader *imageStudioCountingReader) (int64, error)
 	for {
 		value, err := reader.ReadByte()
 		if err != nil {
-			return 0, errors.New("unterminated image base64 string")
+			return 0, errors.New("unterminated image response string")
 		}
 		if escaped {
 			escaped = false
+			// Skipped strings never reach the JSON decoder. Validate their escapes here.
+			if value == 'u' {
+				for range 4 {
+					digit, err := reader.ReadByte()
+					if err != nil || strings.IndexByte("0123456789abcdefABCDEF", digit) < 0 {
+						return 0, errors.New("invalid Unicode escape in image response string")
+					}
+				}
+			} else if !strings.ContainsRune("\"\\/bfnrt", rune(value)) {
+				return 0, errors.New("invalid escape in image response string")
+			}
 			continue
 		}
 		if value < 0x20 {
-			return 0, errors.New("unescaped control character in image base64 string")
+			return 0, errors.New("unescaped control character in image response string")
 		}
 		if value == '\\' {
 			escaped = true

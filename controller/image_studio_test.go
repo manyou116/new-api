@@ -481,8 +481,10 @@ func TestImageStudioResponseWriterStreamsBase64ToLocalAsset(t *testing.T) {
 	response, err := common.Marshal(map[string]any{
 		"created": 123,
 		"data": []any{map[string]any{
-			"b64_json":       encoded,
-			"revised_prompt": "streamed pixel",
+			"b64_json":             encoded,
+			"encrypted_edit_state": strings.Repeat("opaque", 200_000) + "\"end\\",
+			"generation_id":        "image-generation",
+			"revised_prompt":       "streamed pixel",
 		}},
 		"usage": map[string]any{"input_tokens": 7, "output_tokens": 11, "total_tokens": 18},
 	})
@@ -504,20 +506,28 @@ func TestImageStudioResponseWriterStreamsBase64ToLocalAsset(t *testing.T) {
 	sanitized, err := writer.CaptureImageStudioResponse(upstream)
 	require.NoError(t, err)
 	assert.NotContains(t, string(sanitized), encoded)
+	assert.NotContains(t, string(sanitized), "encrypted_edit_state")
 	assert.Less(t, len(sanitized), 2048)
 	payload, usage, err := writer.Process()
 	require.NoError(t, err)
 	require.NotNil(t, usage)
 	assert.Equal(t, 7, usage.InputTokens)
+	assert.Equal(t, 11, usage.OutputTokens)
 	payloadMap := payload.(map[string]any)
 	imageData := payloadMap["data"].([]any)[0].(map[string]any)
 	assert.NotEmpty(t, imageData["storage_key"])
 	assert.NotContains(t, imageData, "b64_json")
+	assert.Equal(t, "image-generation", imageData["generation_id"])
+	assert.Equal(t, "streamed pixel", imageData["revised_prompt"])
 
 	stored, exists, err := model.GetImageStudioAsset(task.UserId, task.TaskID, 1)
 	require.NoError(t, err)
 	require.True(t, exists)
 	assert.Equal(t, model.ImageStudioAssetStatusPending, stored.Status)
+	content, mime, err := service.ReadImageStudioAsset(stored.StorageKey)
+	require.NoError(t, err)
+	assert.Equal(t, "image/png", mime)
+	assert.Equal(t, pngBuffer.Bytes(), content)
 	cleanupImageStudioTaskAssets(context, task)
 }
 
@@ -579,6 +589,8 @@ func TestImageStudioStreamingResponseRejectsUntrustedOrAmbiguousImages(t *testin
 		data []any
 	}{
 		{name: "url only", data: []any{map[string]any{"url": "https://example.com/image.png"}}},
+		{name: "edit state alone", data: []any{map[string]any{"encrypted_edit_state": encoded}}},
+		{name: "oversized ordinary metadata", data: []any{map[string]any{"b64_json": encoded, "revised_prompt": strings.Repeat("x", 1<<20)}}},
 		{name: "multiple images", data: []any{map[string]any{"b64_json": encoded}, map[string]any{"b64_json": encoded}}},
 		{name: "upstream storage key", data: []any{map[string]any{"b64_json": encoded, "storage_key": "user_1/forged.png"}}},
 	}
@@ -609,9 +621,14 @@ func TestImageStudioStreamingResponseRejectsInvalidJSONAndExcessiveDepth(t *test
 	setupImageStudioAssetDB(t)
 	t.Setenv("IMAGE_STUDIO_STORAGE_PATH", t.TempDir())
 	t.Setenv("IMAGE_STUDIO_MAX_IMAGE_MB", "1")
+	var pngBuffer bytes.Buffer
+	require.NoError(t, png.Encode(&pngBuffer, image.NewRGBA(image.Rect(0, 0, 2, 2))))
+	encoded := base64.StdEncoding.EncodeToString(pngBuffer.Bytes())
 	responses := []string{
-		"{\"data\":[{\"b64_json\":\"AAAA\nBBBB\"}]}",
-		"{\"meta\":" + strings.Repeat("[", imageStudioResponseMaxJSONDepth) + "0" + strings.Repeat("]", imageStudioResponseMaxJSONDepth) + ",\"data\":[{\"b64_json\":\"AAAA\"}]}",
+		`{"data":[{"b64_json":"` + encoded + "\n" + `"}]}`,
+		`{"data":[{"encrypted_edit_state":"bad\q","b64_json":"` + encoded + `"}]}`,
+		`{"data":[{"b64_json":"` + encoded + `","encrypted_edit_state":"\u12zz"}]}`,
+		`{"meta":` + strings.Repeat("[", imageStudioResponseMaxJSONDepth) + "0" + strings.Repeat("]", imageStudioResponseMaxJSONDepth) + `,"data":[{"b64_json":"` + encoded + `"}]}`,
 	}
 	for index, response := range responses {
 		task := &model.Task{TaskID: fmt.Sprintf("task_stream_invalid_%d", index), UserId: 42, Platform: constant.TaskPlatformImageStudio}
