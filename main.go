@@ -350,6 +350,14 @@ func InitResources() error {
 
 	logger.SetupLogger()
 
+	// A failed publication must stop the replica before it starts work or
+	// sends HTML that other replicas cannot serve.
+	if common.IsMasterNode || os.Getenv("FRONTEND_BASE_URL") == "" {
+		if err := router.PublishFrontendAssets(buildFS); err != nil {
+			return errors.New(common.LogText("failed to publish frontend assets: %s", err.Error()))
+		}
+	}
+
 	// Initialize model settings
 	ratio_setting.InitRatioSettings()
 

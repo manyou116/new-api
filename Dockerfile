@@ -54,6 +54,8 @@ RUN apt-get update \
 COPY --from=builder2 /build/new-api /
 COPY --from=consumer-builder /build/consumer/dist /opt/new-api/consumer
 ENV CONSUMER_FRONTEND_DIR=/opt/new-api/consumer
+# Replicas sharing /data can serve each other's hashed chunks during a rollout.
+ENV FRONTEND_ASSET_STORE=/data/frontend-assets
 COPY LICENSE NOTICE THIRD-PARTY-LICENSES.md /licenses/
 EXPOSE 3000
 WORKDIR /data

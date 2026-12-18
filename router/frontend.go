@@ -233,7 +233,8 @@ func serveConsumerFrontend(legacyIndex []byte) gin.HandlerFunc {
 			}
 			dirs := []string{os.Getenv("CONSUMER_FRONTEND_DIR")}
 			dirs = append(dirs, filepath.SplitList(os.Getenv("CONSUMER_FRONTEND_PREVIOUS_DIRS"))...)
-			if !serveFrontendAsset(c, relative, dirs) {
+			if !serveFrontendAsset(c, relative, dirs) && !serveSharedFrontendAsset(c, "consumer", relative) {
+				c.Header("Cache-Control", "no-store")
 				c.AbortWithStatus(http.StatusNotFound)
 			}
 			return
@@ -520,5 +521,7 @@ func serveRetainedLegacyAssets(c *gin.Context) {
 	if legacyPage(p) {
 		return
 	}
-	serveFrontendAsset(c, relative, filepath.SplitList(os.Getenv("LEGACY_FRONTEND_PREVIOUS_DIRS")))
+	if !serveFrontendAsset(c, relative, filepath.SplitList(os.Getenv("LEGACY_FRONTEND_PREVIOUS_DIRS"))) {
+		serveSharedFrontendAsset(c, "legacy", relative)
+	}
 }
