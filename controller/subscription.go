@@ -111,13 +111,13 @@ func GetSubscriptionPlans(c *gin.Context) {
 }
 
 type subscriptionPricingPreview struct {
-	Models                  []model.Pricing `json:"models"`
-	Group                   string          `json:"group"`
-	GroupRatio              float64         `json:"group_ratio"`
-	PurchaseUserGroup       string          `json:"purchase_user_group"`
-	SelectableNow           bool            `json:"selectable_now"`
-	SelectableAfterPurchase bool            `json:"selectable_after_purchase"`
-	AcceptUnsetPrice        bool            `json:"-"`
+	Models                  []catalogPrice `json:"models"`
+	Group                   string         `json:"group"`
+	GroupRatio              float64        `json:"group_ratio"`
+	PurchaseUserGroup       string         `json:"purchase_user_group"`
+	SelectableNow           bool           `json:"selectable_now"`
+	SelectableAfterPurchase bool           `json:"selectable_after_purchase"`
+	AcceptUnsetPrice        bool           `json:"-"`
 }
 
 // subscriptionPlanPricingScope grants only a read-only preview of a published
@@ -175,10 +175,8 @@ func GetSubscriptionPlanPricing(c *gin.Context) {
 	if !ok {
 		return
 	}
-	preview.Models = filterPricingByUsableGroups(model.GetPricing(), map[string]string{preview.Group: ""})
-	if preview.Models == nil {
-		preview.Models = []model.Pricing{}
-	}
+	items := filterPricingByUsableGroups(model.GetPricing(), map[string]string{preview.Group: ""})
+	preview.Models = catalogPrices(items, map[string]float64{preview.Group: preview.GroupRatio})
 	common.ApiSuccess(c, preview)
 }
 

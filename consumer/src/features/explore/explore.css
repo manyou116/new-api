@@ -109,6 +109,15 @@
   --tint: #d29a59;
   --emblem: var(--art-image);
 }
+.model-catalog-card:has([data-highlight='sale']) {
+  --tint: var(--accent);
+  background-color: color-mix(in srgb, var(--accent-soft) 26%, var(--surface));
+  border-color: color-mix(in srgb, var(--tint) 40%, var(--border));
+}
+.model-catalog-card:has([data-highlight='sale'])
+  :is(.price-comparison-values dd, .request-price-amount strong) {
+  color: var(--accent-hover);
+}
 .model-catalog-card::before {
   content: '';
   position: absolute;

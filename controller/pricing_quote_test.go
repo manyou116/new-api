@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -17,6 +18,8 @@ import (
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
@@ -557,4 +560,138 @@ func TestRecordedContextRatesFollowSettledExpression(t *testing.T) {
 	} {
 		assert.Nil(t, explainTokenPrices(invalid, "standard", 1).ContextRates)
 	}
+}
+
+func TestHalfPriceRequiresMatchingEntireScheduleAndVisibleGroup(t *testing.T) {
+	current := model.Pricing{ModelName: "gpt-6.3-astra", EnableGroup: []string{"default", "Codex-Pro"}, BillingMode: "tiered_expr",
+		BillingExpr: `len <= 272000 ? tier("short",p*4+c*20+cr*0.2+cc*5) : tier("long",p*8+c*30+cr*0.4+cc*10)`}
+	peer := model.Pricing{ModelName: "gpt-6.2-astra", EnableGroup: []string{"default", "Codex-Pro"}, BillingMode: "tiered_expr",
+		BillingExpr: `len <= 272000 ? tier("base",p*8+c*40+cr*0.4+cc*10) : tier("large",p*16+c*60+cr*0.8+cc*20)`}
+	key := halfPriceKey(current.ModelName)
+	old, ok := common.OptionMap[key]
+	delete(common.OptionMap, key)
+	t.Cleanup(func() {
+		if ok {
+			common.OptionMap[key] = old
+		}
+	})
+	rows := []model.Pricing{current, peer}
+	visible := catalogPrices(filterPricingByUsableGroups(rows, map[string]string{"default": ""}), map[string]float64{"default": 0.2})
+	require.NotNil(t, visible[0].HalfPrice)
+	assert.Equal(t, []string{"default"}, visible[0].HalfPrice.Groups)
+	assert.Equal(t, []string{"default", "Codex-Pro"}, rows[0].EnableGroup)
+	offer := quoteHalfPrice(rows, current, "Codex-Pro", 0.3)
+	require.NotNil(t, offer)
+	assert.Equal(t, 2.4, offer.Rates.Within["p"])
+	assert.Equal(t, 18.0, offer.Rates.Above["c"])
+	assert.Nil(t, quoteHalfPrice(rows, current, "default", 0))
+	assert.Nil(t, quoteHalfPrice(rows, current, "auto", 1))
+	assert.Nil(t, quoteHalfPrice(rows[:1], current, "default", 1))
+	for _, change := range [][2]string{{"cr*0.8", "cr*0.9"}, {"272000", "128000"}, {"cc*10", "cc*9"}, {"c*60", "c*50"}, {"p*8", "p*7"}, {"cc*20", "img*20"}, {"len <= 272000", "hour(\"UTC\") < 12"}} {
+		modified := peer
+		modified.BillingExpr = strings.Replace(peer.BillingExpr, change[0], change[1], 1)
+		assert.Nil(t, quoteHalfPrice([]model.Pricing{current, modified}, current, "default", 1), change[0])
+	}
+	peer.BillingPluginVariants = []model.PricingPluginVariant{{PluginName: "dynamic"}}
+	assert.Nil(t, quoteHalfPrice([]model.Pricing{current, peer}, current, "default", 1))
+	peer.BillingPluginVariants = nil
+	current.BillingExpr = `len <= 272000 ? tier("s",p*4+c*20) : tier("l",p*4+max(p-272000,0)*4+c*30)`
+	peer.BillingExpr = `len <= 272000 ? tier("s",p*8+c*40) : tier("l",p*8+max(p-272000,0)*8+c*60)`
+	assert.Nil(t, quoteHalfPrice([]model.Pricing{current, peer}, current, "default", 1))
+}
+
+func TestHalfPriceSettingsAndQuotes(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Option{}, &model.SystemTask{}))
+	const name, other = "promo-a", "promo-b"
+	originalOptions, origQuota := common.OptionMap, common.QuotaPerUnit
+	billing := config.GlobalConfig.Get("billing_setting").(*billing_setting.BillingSetting)
+	previous := *billing
+	origGroups, origRatios := setting.UserUsableGroups2JSONString(), ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() {
+		common.OptionMap, common.QuotaPerUnit = originalOptions, origQuota
+		*billing = previous
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(origGroups))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(origRatios))
+		model.InvalidatePricingCache()
+	})
+	common.QuotaPerUnit = 500000
+	common.OptionMap = map[string]string{}
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":0.2}`))
+	billing.BillingMode = map[string]string{name: "tiered_expr", other: "tiered_expr"}
+	billing.BillingExpr = map[string]string{name: `tier("a",p*4+c*20)`, other: `tier("b",p*8+c*40)`}
+	channel := model.Channel{Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Name: "discount-preview", Key: "synthetic"}
+	require.NoError(t, db.Create(&channel).Error)
+	for _, n := range []string{name, other} {
+		require.NoError(t, db.Create(&model.Ability{Group: "default", Model: n, ChannelId: channel.Id, Enabled: true}).Error)
+	}
+	model.InvalidatePricingCache()
+	save := func(body string) int {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPut, "/api/option/model_pricing/half_price?model=promo-a", strings.NewReader(body))
+		UpdateModelHalfPrice(c)
+		return w.Code
+	}
+	type response struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Offer  *halfPriceComparison `json:"half_price"`
+			Quotes []pricingQuote       `json:"quotes"`
+		} `json:"data"`
+	}
+	quote := func() response {
+		var result response
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/pricing/quote?group=default&model=promo-a", nil)
+		GetPricingQuote(c)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.NoError(t, common.Unmarshal(w.Body.Bytes(), &result))
+		require.True(t, result.Success)
+		return result
+	}
+	before := quote()
+	assert.Nil(t, before.Data.Offer)
+	for _, invalid := range []string{`{}`, `{"enabled":true,"reference":"promo-b","groups":["default"],"expires_at":1}`, `{"enabled":true,"reference":"promo-b","groups":["private"]}`, `{"enabled":true,"reference":"promo-a","groups":["default"]}`} {
+		assert.Equal(t, http.StatusBadRequest, save(invalid))
+	}
+	require.Equal(t, http.StatusOK, save(`{"enabled":true,"reference":"promo-b","groups":["default"]}`))
+	var stored model.Option
+	require.NoError(t, db.First(&stored, model.Option{Key: halfPriceKey(name)}).Error)
+	var storedRule halfPriceRule
+	require.NoError(t, common.UnmarshalJsonStr(stored.Value, &storedRule))
+	assert.Equal(t, other, storedRule.Reference)
+	var settings struct {
+		Data struct {
+			Rule       halfPriceRule       `json:"rule"`
+			Candidates map[string][]string `json:"candidates"`
+		} `json:"data"`
+	}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/option/model_pricing/half_price?model=promo-a", nil)
+	GetModelHalfPrice(c)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NoError(t, common.Unmarshal(w.Body.Bytes(), &settings))
+	assert.Equal(t, storedRule, settings.Data.Rule)
+	assert.Equal(t, map[string][]string{other: {"default"}}, settings.Data.Candidates)
+	after := quote()
+	require.NotNil(t, after.Data.Offer)
+	assert.Equal(t, 1.6, after.Data.Offer.Rates.Within["p"])
+	assert.Equal(t, before.Data.Quotes, after.Data.Quotes)
+	storedRule.ExpiresAt = time.Now().Unix()
+	expired, err := common.Marshal(storedRule)
+	require.NoError(t, err)
+	common.OptionMap[halfPriceKey(name)] = string(expired)
+	assert.Nil(t, quote().Data.Offer)
+	assert.Nil(t, catalogPrices(model.GetPricing(), map[string]float64{"default": 0.2})[0].HalfPrice)
+	require.Equal(t, http.StatusOK, save(`{"enabled":true,"reference":"promo-b","groups":["default"]}`))
+	assert.Equal(t, http.StatusOK, save(`{"enabled":false}`))
+	assert.Nil(t, quote().Data.Offer)
+	assert.Equal(t, http.StatusOK, save(`{"enabled":true,"reference":"promo-b","groups":["default"]}`))
+	billing.BillingExpr[other] = `tier("b",p*8+c*39)`
+	model.InvalidatePricingCache()
+	assert.Nil(t, quote().Data.Offer)
 }

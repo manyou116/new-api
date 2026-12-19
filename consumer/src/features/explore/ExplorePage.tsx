@@ -19,6 +19,7 @@ import {
 } from '@/components/ui'
 import { ServiceGroupOptions } from '@/components/service-group-options'
 import { Pagination } from '@/components/pagination'
+import { ModelHighlights, modelTags, useHalfPriceModels } from '@/components/model-highlights'
 import { ModelPriceSummary } from '@/components/model-price-list'
 import { ModelHealth } from './ModelHealth'
 import { ModelDetails } from './ModelDetails'
@@ -59,21 +60,35 @@ export default function ExplorePage() {
       : catalog.requestedModel
   const detail = catalog.allModels.find((model) => model.model_name === detailName)
   const available = new Set(catalog.models.map((model) => model.model_name))
+  const promoted = useHalfPriceModels(catalog.accessError ? [] : catalog.models, catalog.group)
   const vendors = new Map(catalog.vendors.map((vendor) => [vendor.id, vendor.name]))
   const detailVendor = detail?.vendor_id != null ? vendors.get(detail.vendor_id) : undefined
   const term = search.trim().toLowerCase()
+  const halfPriceLabel = t('Half price')
   const filtered = catalog.allModels
     .filter((model) => {
+      if (onlyAvailable && !available.has(model.model_name)) return false
+      if (!supportsKind(model, kind)) return false
+      if (!term) return true
       const vendor = vendors.get(model.vendor_id ?? 0)
-      return (
-        (!onlyAvailable || available.has(model.model_name)) &&
-        supportsKind(model, kind) &&
-        `${model.model_name} ${model.description || ''} ${model.tags || ''} ${vendor || ''} ${model.supported_endpoint_types?.join(' ') || ''}`
-          .toLowerCase()
-          .includes(term)
-      )
+      const tags = modelTags(model.tags)
+      if (promoted.has(model.model_name)) tags.add(halfPriceLabel)
+      return [
+        model.model_name,
+        model.description,
+        ...tags,
+        vendor,
+        ...(model.supported_endpoint_types || []),
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(term)
     })
-    .sort((a, b) => a.model_name.localeCompare(b.model_name, locale, { numeric: true }))
+    .sort(
+      (a, b) =>
+        Number(promoted.has(b.model_name)) - Number(promoted.has(a.model_name)) ||
+        a.model_name.localeCompare(b.model_name, locale, { numeric: true }),
+    )
   const pageSize = 12
   const visiblePage = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)))
   const loading = catalog.metadataPending || (onlyAvailable && catalog.accessPending)
@@ -123,20 +138,28 @@ export default function ExplorePage() {
             <div className="model-catalog-identity">
               <span className="model-emblem" aria-hidden />
               <div>
-                <h2>
-                  <Button
-                    variant="ghost"
-                    className="model-card-title"
-                    onClick={() =>
-                      setDetailSelection({
-                        intentKey: catalog.intentKey,
-                        model: model.model_name,
-                      })
-                    }
-                  >
-                    {model.model_name}
-                  </Button>
-                </h2>
+                <div className="row model-name-line">
+                  <h2>
+                    <Button
+                      variant="ghost"
+                      className="model-card-title"
+                      onClick={() =>
+                        setDetailSelection({
+                          intentKey: catalog.intentKey,
+                          model: model.model_name,
+                        })
+                      }
+                    >
+                      {model.model_name}
+                    </Button>
+                  </h2>
+                  <ModelHighlights
+                    tags={model.tags}
+                    group={catalog.group}
+                    model={model.model_name}
+                    promoted={promoted.has(model.model_name)}
+                  />
+                </div>
                 <span className="model-catalog-vendor">
                   {vendors.get(model.vendor_id ?? 0) || t(isImage ? 'Image creation' : 'AI model')}
                 </span>
@@ -280,6 +303,12 @@ export default function ExplorePage() {
         titleAction={
           detail && (
             <>
+              <ModelHighlights
+                tags={detail.tags}
+                group={catalog.group}
+                model={detail.model_name}
+                promoted={promoted.has(detail.model_name)}
+              />
               <CopyButton value={detail.model_name} label={t('Copy model name')} iconOnly />
               {detailVendor && <Badge>{detailVendor}</Badge>}
             </>

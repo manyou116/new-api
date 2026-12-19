@@ -71,6 +71,7 @@ import {
   isValidPricingCurrency,
   USD_PRICING_CURRENCY,
 } from '@/features/model-pricing/currency'
+import { HalfPriceDialog } from '@/features/model-pricing/half-price-dialog'
 import { pricingFromDraft, pricingRow } from '@/features/model-pricing/pricing'
 import { PricingAmountInput } from '@/features/model-pricing/pricing-amount-input'
 import {
@@ -890,6 +891,9 @@ export const ModelPricingEditorPanel = forwardRef<
             }
             className='@container/pricing-editor min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-6'
           >
+            {editData?.name && (
+              <HalfPriceDialog key={editData.name} model={editData.name} />
+            )}
             {scrollHeader && (
               <div className='mb-4 space-y-3'>{scrollHeader}</div>
             )}

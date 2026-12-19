@@ -8,6 +8,7 @@ import { useSession } from '@/lib/session'
 import { request } from '@/lib/api'
 import { Button, Badge } from '@/components/ui'
 import { ServiceGroupOptions } from '@/components/service-group-options'
+import { ordinaryModelTags } from '@/components/model-highlights'
 import { ModelPrice } from '@/components/model-price'
 import { ModelPriceSummary } from '@/components/model-price-list'
 import { supportsKind } from '@/components/service-picker'
@@ -55,10 +56,7 @@ export function ModelDetails(props: {
   })
   const selected = groups.find((group) => group.id === catalog.group)
   const metrics = useModelMetrics(props.model.model_name)
-  const tags = (props.model.tags || '')
-    .split(',')
-    .map((tag) => tag.trim())
-    .filter(Boolean)
+  const tags = ordinaryModelTags(props.model.tags)
   const description = props.model.description?.trim()
   let accessStatus = (
     <strong>
