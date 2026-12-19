@@ -61,6 +61,7 @@ export type PricingModel = {
   ordinary_pricing?: boolean
   id: number
   model_name: string
+  display_name?: string
   description?: string
   icon?: string
   vendor_id?: number

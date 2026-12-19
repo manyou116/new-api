@@ -5,6 +5,7 @@ import { Button, ErrorState, Field, Input, LoadingState, Modal, Select } from '@
 import { SearchSelect } from '@/components/search-select'
 import { supportsKind } from '@/components/service-picker'
 import { request } from '@/lib/api'
+import { modelOption } from '@/lib/model-name'
 import { useCatalog } from '@/lib/catalog'
 import { useStatus } from '@/lib/status'
 import { useSiteBrand } from '@/lib/use-site-brand'
@@ -134,7 +135,7 @@ export function CCSwitchImport(props: { apiKey: APIKey; onClose: () => void }) {
           value={selectedModel}
           onValueChange={setModel}
           disabled={locked || loadingModels || !!modelError || !options.length}
-          options={options.map((item) => ({ value: item.model_name, label: item.model_name }))}
+          options={options.map(modelOption)}
         />
         {group === 'auto' && (
           <p role="status">

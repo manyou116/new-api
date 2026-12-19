@@ -45,6 +45,7 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { useCanEditModelPricing } from './api'
+import { DisplayNameDialog } from './display-name-dialog'
 
 const endpoint = '/api/option/model_pricing/half_price'
 const ruleSchema = z.object({
@@ -66,16 +67,19 @@ export function HalfPriceDialog(props: { model: string }) {
   if (!canEdit) return null
   return (
     <div className='mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3'>
-      <div className='text-sm font-medium'>{t('Promotion badge')}</div>
-      <Button
-        variant='outline'
-        type='button'
-        size='sm'
-        onClick={() => setOpen(true)}
-      >
-        <TicketPercent data-icon='inline-start' />
-        {t('Configure half price')}
-      </Button>
+      <div className='text-sm font-medium'>{t('Model display')}</div>
+      <div className='flex flex-wrap gap-2'>
+        <DisplayNameDialog model={props.model} />
+        <Button
+          variant='outline'
+          type='button'
+          size='sm'
+          onClick={() => setOpen(true)}
+        >
+          <TicketPercent data-icon='inline-start' />
+          {t('Configure half price')}
+        </Button>
+      </div>
       {open && (
         <HalfPriceSettings model={props.model} onClose={() => setOpen(false)} />
       )}

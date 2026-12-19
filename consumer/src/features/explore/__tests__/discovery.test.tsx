@@ -28,6 +28,7 @@ async function renderExplore(
   initialEntry = '/',
   pricingReady?: Promise<void>,
   permissionsReady?: Promise<void>,
+  displayName?: string,
 ) {
   if (permissionsReady)
     acceptAuthBundle({
@@ -116,6 +117,7 @@ async function renderExplore(
             half_price: discounted
               ? {
                   reference: 'Chat 2',
+                  reference_display_name: displayName ? 'GPT-6.2 Astra' : undefined,
                   expires_at: 0,
                   rates: {
                     threshold: 272000,
@@ -133,6 +135,7 @@ async function renderExplore(
         data: [
           ...Array.from({ length: 13 }, (_, index) => ({
             model_name: `Chat ${index + 1}`,
+            display_name: index === 0 ? displayName : undefined,
             supported_endpoint_types: ['openai'],
             enable_groups: permissionsReady ? ['default', 'premium'] : ['default'],
             half_price:
@@ -199,7 +202,9 @@ it('shows each highlighted tag once on the card and keeps ordinary tags in the d
   const ordinary = screen.getByRole('article', { name: 'Chat 2' })
   expect(within(ordinary).queryByText('Half price')).not.toBeInTheDocument()
   expect(within(card).queryByText('reasoning')).not.toBeInTheDocument()
-  await userEvent.setup().click(within(card).getByRole('button', { name: 'Chat 1' }))
+  await userEvent
+    .setup()
+    .click(within(card).getByRole('button', { name: 'View model details for Chat 1' }))
   const dialog = await screen.findByRole('dialog', { name: 'Chat 1' })
   for (const label of ['Half price', 'Recommended', 'New']) {
     expect(within(card).getByText(label)).toBeInTheDocument()
@@ -340,7 +345,7 @@ it('resets pagination for model filters and service plans and exposes the select
   await user.click(screen.getByRole('button', { name: 'Image creation' }))
   expect(await screen.findByRole('heading', { name: 'Image model' })).toBeVisible()
   expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Image model' }))
+  await user.click(screen.getByRole('button', { name: 'View model details for Image model' }))
   const dialog = await screen.findByRole('dialog', { name: 'Image model' })
   await user.click(within(dialog).getByText('Model information and API endpoints'))
   expect(within(dialog).getByText('image-generation')).toBeVisible()
@@ -367,7 +372,7 @@ it('opens the requested permitted model after catalog loading and keeps a closed
   await renderExplore('/?model=Image+model&group=default')
   const user = userEvent.setup()
   const dialog = await screen.findByRole('dialog', { name: 'Image model' })
-  await user.click(within(dialog).getByRole('button', { name: 'Copy model name' }))
+  await user.click(within(dialog).getByRole('button', { name: 'Copy model ID' }))
   expect(await navigator.clipboard.readText()).toBe('Image model')
   expect(
     within(dialog).queryByText('No model description has been provided.'),
@@ -521,4 +526,30 @@ it('compares both context bands in the selected group and clears the offer on gr
   await user.click(screen.getByRole('button', { name: /premium/ }))
   expect(await screen.findByRole('article', { name: 'Premium model' })).toBeVisible()
   expect(screen.queryByText('Half price')).not.toBeInTheDocument()
+})
+
+it('searches the displayed title and original ID, copies the ID and keeps the same model in links', async () => {
+  await renderExplore('/', undefined, undefined, 'GPT-6.3 Astra')
+  const user = userEvent.setup()
+  const search = await screen.findByRole('searchbox', { name: 'Search models' })
+  await user.type(search, 'gpt-6.3 astra')
+  const card = await screen.findByRole('article', { name: 'GPT-6.3 Astra' })
+  expect(screen.getAllByRole('article')).toHaveLength(1)
+  expect(await within(card).findByText('50% less than GPT-6.2 Astra in this group')).toBeVisible()
+  const copy = within(card).getByRole('button', { name: 'GPT-6.3 Astra · Copy model ID' })
+  await user.hover(copy)
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Copy model ID · Chat 1')
+  await user.click(copy)
+  expect(await navigator.clipboard.readText()).toBe('Chat 1')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await user.clear(search)
+  await user.type(search, 'Chat 1')
+  await user.click(screen.getByRole('button', { name: 'View model details for GPT-6.3 Astra' }))
+  const dialog = await screen.findByRole('dialog', { name: 'GPT-6.3 Astra' })
+  expect(within(dialog).getByRole('link', { name: /Start a conversation/ })).toHaveAttribute(
+    'href',
+    '/chat?group=default&model=Chat+1',
+  )
+  await user.click(within(dialog).getByRole('button', { name: 'Copy model ID' }))
+  expect(await navigator.clipboard.readText()).toBe('Chat 1')
 })

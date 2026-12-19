@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"encoding/hex"
 	"maps"
 	"math"
 	"net/http"
@@ -18,12 +17,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// One display option per exact model. Model names can contain dots, slashes
-// and mixed case, so avoid treating them as option paths or collating keys.
 const halfPricePrefix = "ModelHalfPrice_"
 
 func halfPriceKey(name string) string {
-	return halfPricePrefix + hex.EncodeToString(common.Sha256Raw([]byte(name)))
+	return modelDisplayKey(halfPricePrefix, name)
 }
 
 type halfPriceRule struct {
@@ -111,7 +108,8 @@ func isHalfPrice(current, reference *contextRates) bool {
 
 type catalogPrice struct {
 	model.Pricing
-	HalfPrice *halfPriceRule `json:"half_price,omitempty"`
+	DisplayName string         `json:"display_name"`
+	HalfPrice   *halfPriceRule `json:"half_price,omitempty"`
 }
 
 // Only project eligible groups onto the viewer's filtered catalog. Never
@@ -121,6 +119,7 @@ func catalogPrices(items []model.Pricing, ratios map[string]float64) []catalogPr
 	index := make(map[string]int, len(items))
 	for i, item := range items {
 		result[i].Pricing = item
+		result[i].DisplayName = modelDisplayName(item.ModelName)
 		index[item.ModelName] = i
 	}
 	now := time.Now().Unix()
@@ -141,9 +140,10 @@ func catalogPrices(items []model.Pricing, ratios map[string]float64) []catalogPr
 }
 
 type halfPriceComparison struct {
-	Reference string        `json:"reference"`
-	ExpiresAt int64         `json:"expires_at"`
-	Rates     *contextRates `json:"rates"`
+	ReferenceDisplayName string        `json:"reference_display_name"`
+	Reference            string        `json:"reference"`
+	ExpiresAt            int64         `json:"expires_at"`
+	Rates                *contextRates `json:"rates"`
 }
 
 func quoteHalfPrice(items []model.Pricing, item model.Pricing, group string, ratio float64) *halfPriceComparison {
@@ -155,7 +155,7 @@ func quoteHalfPrice(items []model.Pricing, item model.Pricing, group string, rat
 		if peer.ModelName == rule.Reference && supportsPriceGroup(peer, group) {
 			rates := tokenRateCard(peer, ratio)
 			if isHalfPrice(tokenRateCard(item, ratio), rates) {
-				return &halfPriceComparison{Reference: rule.Reference, ExpiresAt: rule.ExpiresAt, Rates: rates}
+				return &halfPriceComparison{Reference: rule.Reference, ReferenceDisplayName: modelDisplayName(rule.Reference), ExpiresAt: rule.ExpiresAt, Rates: rates}
 			}
 			break
 		}

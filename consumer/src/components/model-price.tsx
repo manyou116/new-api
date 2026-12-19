@@ -36,6 +36,7 @@ export interface ContextPrices {
 }
 export interface HalfPrice {
   reference: string
+  reference_display_name?: string
   expires_at: number
   rates: ContextPrices
 }

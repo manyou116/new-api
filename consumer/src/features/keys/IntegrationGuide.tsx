@@ -3,6 +3,7 @@ import { BookOpen, ChevronDown, Terminal } from 'lucide-react'
 import { SearchSelect } from '@/components/search-select'
 import { useTranslation } from 'react-i18next'
 import { Button, CopyButton, Modal, LoadingState, ErrorState } from '@/components/ui'
+import { modelOption } from '@/lib/model-name'
 import { useCatalog } from '@/lib/catalog'
 import { useStatus } from '@/lib/status'
 import { useSession } from '@/lib/session'
@@ -94,7 +95,7 @@ export function IntegrationGuide() {
             onValueChange={(value) =>
               setSelection({ intentKey: catalog.intentKey, group: catalog.group, model: value })
             }
-            options={chatModels.map((item) => ({ value: item.model_name, label: item.model_name }))}
+            options={chatModels.map(modelOption)}
             placeholder={t('Choose a chat model explicitly')}
             disabled={catalog.isPending || !!catalog.error}
           />

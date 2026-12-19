@@ -1,11 +1,13 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { request, rawRequest } from './api'
+import { historicalModelName, modelLabel } from './model-name'
 import { useSession } from './session'
 import { readPreference, savePreference } from './preferences'
 
 export interface PricingModel {
   model_name: string
+  display_name?: string
   description?: string
   vendor_id?: number
   owner_by?: string
@@ -93,6 +95,10 @@ function useCatalogData(scope: string, intent?: CatalogIntent) {
     enabled: status === 'authenticated' && !!group,
     staleTime: 30_000,
   })
+  const labels = useMemo(
+    () => new Map(pricing.data?.data.map((item) => [item.model_name, modelLabel(item)])),
+    [pricing.data],
+  )
   const rows = pricing.data?.data || []
   const permitted = new Set(allowed.data || [])
   const models = rows.filter((model) => {
@@ -114,6 +120,7 @@ function useCatalogData(scope: string, intent?: CatalogIntent) {
     groups,
     models,
     allModels: rows,
+    labels,
     vendors: pricing.data?.vendors || [],
     autoGroups: pricing.data?.auto_groups || [],
     endpoints: pricing.data?.supported_endpoint || {},
@@ -151,6 +158,12 @@ export function CatalogProvider(props: {
     </CatalogScope>
   )
 }
+// Archived tasks and logs can outlive a model or its visibility in this group.
+export function useModelDisplayName() {
+  const catalog = useContext(CatalogContext)
+  return (id?: string) => (id && catalog?.labels.get(id)) || historicalModelName(id || '')
+}
+
 export function useCatalog() {
   const ctx = useContext(CatalogContext)
   if (!ctx) throw new Error('CatalogProvider is missing')

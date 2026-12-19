@@ -145,8 +145,8 @@ export function HalfPriceSummary(props: {
     !threshold || (above ? props.sampleInput > threshold : props.sampleInput <= threshold)
   const values = (above ? context?.above : context?.within) ?? props.rates
   const peer = above ? reference.above : reference.within
-  const name = props.offer.reference
-  const version = name.match(/^gpt-([0-9.]+)-astra$/i)?.[1]
+  const name = props.offer.reference_display_name || props.offer.reference
+  const version = name.match(/^GPT-([0-9.]+) Astra$/)?.[1]
   return (
     <div className="model-price-summary sale-summary">
       <div className="sale-context">
@@ -190,7 +190,9 @@ export function HalfPriceSummary(props: {
         })}
       </dl>
       <div className="sale-note">
-        <span>{t('50% less than {{model}} in this group', { model: name })}</span>
+        <span title={props.offer.reference}>
+          {t('50% less than {{model}} in this group', { model: name })}
+        </span>
         <Button variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           {expanded ? t('Hide comparison') : t('Compare unit prices')}
           <ChevronDown size={14} aria-hidden />

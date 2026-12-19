@@ -13,7 +13,8 @@ import { formatDate, formatDurationMilliseconds, formatNumber, formatQuota } fro
 import { useStatus } from '@/lib/status'
 import { usageCache, usageDetails, usageMetric, usageTiming } from './chart'
 import { RequestStatus } from './RequestDetails'
-import { formatOutputSpeed, latencyBand, usageModelName } from './presentation'
+import { useModelDisplayName } from '@/lib/catalog'
+import { formatOutputSpeed, latencyBand } from './presentation'
 import type { UsageLog } from './UsagePage'
 
 export function UsageRecords(props: {
@@ -24,6 +25,7 @@ export function UsageRecords(props: {
   onSelect: (log: UsageLog) => void
 }) {
   const { t, i18n } = useTranslation()
+  const displayName = useModelDisplayName()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const site = useStatus()
   const firstResponseHelp = t(
@@ -85,7 +87,7 @@ export function UsageRecords(props: {
                 <td className="usage-record-identity">
                   <div className="usage-context">
                     <strong className="usage-record-model" title={log.model_name}>
-                      {usageModelName(log.model_name)}
+                      {displayName(log.model_name)}
                     </strong>
                     <span className="usage-record-date">{formatDate(log.created_at, locale)}</span>
                     {showStatus && <RequestStatus log={log} />}

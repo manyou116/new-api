@@ -17,7 +17,8 @@ import { formatDate, formatDurationMilliseconds, formatNumber, formatQuota } fro
 import { useStatus } from '@/lib/status'
 import { BillingDetails } from './BillingDetails'
 import { usageCache, usageDetails, usageMetric, usageTiming } from './chart'
-import { formatOutputSpeed, latencyBand, usageModelName } from './presentation'
+import { useModelDisplayName } from '@/lib/catalog'
+import { formatOutputSpeed, latencyBand } from './presentation'
 import type { UsageLog } from './UsagePage'
 
 /** Billing records alone do not prove that an upstream response finished. */
@@ -62,6 +63,7 @@ export function RequestStatus(props: { log: UsageLog }) {
 /** A readable summary, with the recorded pricing audit available on demand. */
 export function RequestDetails(props: { log: UsageLog }) {
   const { t, i18n } = useTranslation()
+  const displayName = useModelDisplayName()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const site = useStatus()
   const log = props.log
@@ -144,7 +146,7 @@ export function RequestDetails(props: { log: UsageLog }) {
     <div className="request-details">
       <header className="request-detail-heading">
         <div>
-          <strong>{usageModelName(log.model_name)}</strong>
+          <strong title={log.model_name}>{displayName(log.model_name)}</strong>
           <div className="usage-record-tags">
             <RequestStatus log={log} />
             <Badge>{log.group}</Badge>

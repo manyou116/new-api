@@ -44,6 +44,7 @@ import {
   type StudioFilter,
   type StudioTaskPage,
 } from './contracts'
+import { useModelDisplayName } from '@/lib/catalog'
 import { TaskCard } from './TaskCard'
 import { TaskTiming } from './TaskTiming'
 import { useStudioSettlement } from './useStudioSettlement'
@@ -67,6 +68,7 @@ export function CreationsGallery(props: GalleryProps) {
 }
 
 function GalleryWorkspace(props: GalleryProps) {
+  const displayName = useModelDisplayName()
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const status = useStatus()
@@ -124,9 +126,11 @@ function GalleryWorkspace(props: GalleryProps) {
   const collectionOptions: SelectOption[] = (batches.data?.items || []).map((item) => ({
     value: item.batch_id,
     label:
-      names[item.batch_id] || item.prompt.replace(/\s+/g, ' ').trim().slice(0, 64) || item.model,
+      names[item.batch_id] ||
+      item.prompt.replace(/\s+/g, ' ').trim().slice(0, 64) ||
+      displayName(item.model),
     description: [
-      item.model,
+      displayName(item.model),
       item.created_at > 0
         ? new Date(item.created_at * 1000).toLocaleString(locale, {
             month: 'short',
@@ -138,7 +142,7 @@ function GalleryWorkspace(props: GalleryProps) {
     ]
       .filter(Boolean)
       .join(' · '),
-    searchText: item.prompt,
+    searchText: [item.prompt, item.model].join(' '),
   }))
   if (batchId && !collectionOptions.some((option) => option.value === batchId)) {
     collectionOptions.unshift({
@@ -780,7 +784,9 @@ function GalleryWorkspace(props: GalleryProps) {
               )}
             </p>
             <div className="row">
-              <Badge>{previewContent.request.model || '—'}</Badge>
+              <Badge title={previewContent.request.model}>
+                {displayName(previewContent.request.model)}
+              </Badge>
               <Badge>{preview.group}</Badge>
               <span>{formatQuota(preview.quota, status.data, locale)}</span>
             </div>

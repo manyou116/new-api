@@ -284,10 +284,10 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
         </div>
         <div className='min-w-0 flex-1'>
           <h3
-            className='line-clamp-2 font-mono text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]'
+            className='line-clamp-2 text-[15px] leading-snug font-semibold tracking-tight [overflow-wrap:anywhere]'
             title={props.model.model_name}
           >
-            {props.model.model_name}
+            {props.model.display_name || props.model.model_name}
           </h3>
           {props.model.vendor_name && (
             <p
@@ -300,7 +300,8 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
         </div>
         <CopyButton
           value={props.model.model_name}
-          tooltip={t('Copy model name')}
+          tooltip={props.model.model_name}
+          aria-label={t('Copy model name')}
           className='size-7'
           iconClassName='size-3.5'
         />

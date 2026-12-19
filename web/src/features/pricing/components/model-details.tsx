@@ -610,14 +610,17 @@ function ModelHeader(props: { model: PricingModel }) {
     <header className='pb-4'>
       <div className='flex items-center gap-2.5'>
         {modelIcon}
-        <h1 className='font-mono text-xl font-bold tracking-tight sm:text-2xl'>
-          {model.model_name}
+        <h1
+          title={model.model_name}
+          className='min-w-0 text-xl font-bold tracking-tight [overflow-wrap:anywhere] sm:text-2xl'
+        >
+          {model.display_name || model.model_name}
         </h1>
         <CopyButton
           value={model.model_name || ''}
           className='size-6'
           iconClassName='size-3'
-          tooltip={t('Copy model name')}
+          tooltip={model.model_name}
           successTooltip={t('Copied!')}
           aria-label={t('Copy model name')}
         />
@@ -1624,7 +1627,9 @@ export function ModelDetailsDrawer(props: ModelDetailsDrawerProps) {
         )}
       >
         <SheetHeader className='sr-only'>
-          <SheetTitle>{props.model.model_name}</SheetTitle>
+          <SheetTitle title={props.model.model_name}>
+            {props.model.display_name || props.model.model_name}
+          </SheetTitle>
           <SheetDescription>{t('Model details')}</SheetDescription>
         </SheetHeader>
         <div className='flex-1 overflow-y-auto px-4 pt-11 pb-5 sm:px-6 sm:pt-12 sm:pb-6'>

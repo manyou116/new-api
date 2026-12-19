@@ -38,6 +38,7 @@ import {
 import { CachedPriceCell } from '../components/cached-price-cell'
 import { ModelCard } from '../components/model-card'
 import { ModelCardGrid } from '../components/model-card-grid'
+import { filterBySearch } from '../lib/filters'
 import type { PricingModel } from '../types'
 
 function pricingModel(overrides: Partial<PricingModel> = {}): PricingModel {
@@ -88,6 +89,23 @@ afterEach(() => {
 })
 
 describe('model cards', () => {
+  it('finds cards by display name and model ID and copies only the original ID', async () => {
+    const user = userEvent.setup()
+    const model = pricingModel({
+      model_name: 'gpt-6.3-astra',
+      display_name: 'Astra Plus',
+    })
+    expect(filterBySearch([model], 'astra plus')).toEqual([model])
+    expect(filterBySearch([model], 'gpt-6.3-astra')).toEqual([model])
+    render(<ModelCard model={model} onClick={vi.fn()} tokenUnit='M' />)
+    expect(screen.getByRole('heading', { name: 'Astra Plus' })).toHaveAttribute(
+      'title',
+      'gpt-6.3-astra'
+    )
+    await user.click(screen.getByRole('button', { name: 'Copy model name' }))
+    expect(await navigator.clipboard.readText()).toBe('gpt-6.3-astra')
+  })
+
   it('shows separate generic and image cache prices including a free image cache', () => {
     render(
       <CachedPriceCell

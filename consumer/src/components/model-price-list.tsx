@@ -2,6 +2,8 @@ import { useId, useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toIntlLocale } from '@/i18n/languages'
+import { ModelName } from './model-name'
+import { modelLabel } from '@/lib/model-name'
 import type { PricingModel } from '@/lib/catalog'
 import { formatMoney, formatNumber } from '@/lib/format'
 import {
@@ -29,8 +31,13 @@ export function ModelPriceList(props: { models: PricingModel[]; group: string; p
   const [search, setSearch] = useState('')
   const [expanded, setExpanded] = useState('')
   const promoted = useHalfPriceModels(props.models, props.group)
+  const query = search.trim().toLowerCase()
   const models = props.models
-    .filter((model) => model.model_name.toLowerCase().includes(search.trim().toLowerCase()))
+    .filter(
+      (model) =>
+        model.model_name.toLowerCase().includes(query) ||
+        modelLabel(model).toLowerCase().includes(query),
+    )
     .sort(
       (a, b) =>
         Number(promoted.has(b.model_name)) - Number(promoted.has(a.model_name)) ||
@@ -277,7 +284,9 @@ function ModelPriceRow(props: {
           <span className="price-comparison-icon" data-category={category} aria-hidden />
           <div>
             <div className="row model-name-line">
-              <h3 id={`${id}-name`}>{props.model.model_name}</h3>
+              <h3 id={`${id}-name`} aria-label={modelLabel(props.model)}>
+                <ModelName model={props.model} copy />
+              </h3>
               <ModelHighlights
                 tags={props.model.tags}
                 model={props.model.model_name}
@@ -298,7 +307,7 @@ function ModelPriceRow(props: {
           variant="ghost"
           className="price-comparison-toggle icon-button"
           showTooltip
-          aria-label={t('View pricing for {{model}}', { model: props.model.model_name })}
+          aria-label={t('View pricing for {{model}}', { model: modelLabel(props.model) })}
           aria-expanded={props.expanded}
           aria-controls={props.expanded ? `${id}-detail` : undefined}
           onClick={props.onToggle}

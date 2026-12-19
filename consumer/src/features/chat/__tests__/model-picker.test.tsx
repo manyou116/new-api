@@ -15,7 +15,11 @@ const requests = vi.hoisted(() => ({ allowed: vi.fn(), quote: vi.fn() }))
 vi.mock('@/lib/api', () => ({
   rawRequest: async () => ({
     data: [
-      { model_name: 'second-chat', supported_endpoint_types: ['openai'] },
+      {
+        model_name: 'second-chat',
+        display_name: 'Astra Plus',
+        supported_endpoint_types: ['openai'],
+      },
       { model_name: 'everyday-chat', supported_endpoint_types: ['openai'] },
       {
         model_name: 'premium-chat',
@@ -170,10 +174,14 @@ it('previews an authorized model and server quote without committing until confi
     expect(screen.getByLabelText('Chosen model')).toHaveTextContent('everyday-chat'),
   )
   fireEvent.click(screen.getByRole('button', { name: 'Choose your chat model' }))
-  fireEvent.click(screen.getByRole('button', { name: 'second-chat' }))
+  const search = screen.getByRole('searchbox', { name: 'Search chat models' })
+  fireEvent.change(search, { target: { value: 'Astra Plus' } })
+  expect(screen.getByRole('button', { name: 'Astra Plus second-chat' })).toBeVisible()
+  fireEvent.change(search, { target: { value: 'second-chat' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Astra Plus second-chat' }))
   expect(screen.getByRole('dialog')).toBeInTheDocument()
   expect(screen.getByLabelText('Chosen model')).toHaveTextContent('everyday-chat')
-  expect(screen.getByRole('button', { name: 'second-chat' })).toHaveAttribute(
+  expect(screen.getByRole('button', { name: 'Astra Plus second-chat' })).toHaveAttribute(
     'aria-pressed',
     'true',
   )

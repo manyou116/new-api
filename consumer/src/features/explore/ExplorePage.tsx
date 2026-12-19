@@ -2,6 +2,8 @@ import { useRef, useState } from 'react'
 import { ArrowUpRight, SearchX } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '@/lib/format'
+import { ModelName } from '@/components/model-name'
+import { modelLabel } from '@/lib/model-name'
 import { useCatalog } from '@/lib/catalog'
 import { toIntlLocale } from '@/i18n/languages'
 import { modelCategory, supportsKind } from '@/components/service-picker'
@@ -75,6 +77,7 @@ export default function ExplorePage() {
       if (promoted.has(model.model_name)) tags.add(halfPriceLabel)
       return [
         model.model_name,
+        model.display_name,
         model.description,
         ...tags,
         vendor,
@@ -132,26 +135,15 @@ export default function ExplorePage() {
           <article
             key={model.model_name}
             className="model-catalog-card"
-            aria-label={model.model_name}
+            aria-label={modelLabel(model)}
             data-category={category}
           >
             <div className="model-catalog-identity">
               <span className="model-emblem" aria-hidden />
               <div>
                 <div className="row model-name-line">
-                  <h2>
-                    <Button
-                      variant="ghost"
-                      className="model-card-title"
-                      onClick={() =>
-                        setDetailSelection({
-                          intentKey: catalog.intentKey,
-                          model: model.model_name,
-                        })
-                      }
-                    >
-                      {model.model_name}
-                    </Button>
+                  <h2 aria-label={modelLabel(model)}>
+                    <ModelName model={model} copy />
                   </h2>
                   <ModelHighlights
                     tags={model.tags}
@@ -179,7 +171,7 @@ export default function ExplorePage() {
               <Button
                 variant="ghost"
                 className="model-card-open"
-                aria-label={t('View model details for {{model}}', { model: model.model_name })}
+                aria-label={t('View model details for {{model}}', { model: modelLabel(model) })}
                 onClick={() =>
                   setDetailSelection({ intentKey: catalog.intentKey, model: model.model_name })
                 }
@@ -299,7 +291,7 @@ export default function ExplorePage() {
       <Modal
         open={Boolean(detail)}
         onClose={() => setDetailSelection({ intentKey: catalog.intentKey, model: null })}
-        title={detail?.model_name || t('Model details')}
+        title={detail ? <ModelName model={detail} /> : t('Model details')}
         titleAction={
           detail && (
             <>
@@ -309,7 +301,12 @@ export default function ExplorePage() {
                 model={detail.model_name}
                 promoted={promoted.has(detail.model_name)}
               />
-              <CopyButton value={detail.model_name} label={t('Copy model name')} iconOnly />
+              <CopyButton
+                value={detail.model_name}
+                label={t('Copy model ID')}
+                tooltip={detail.model_name}
+                iconOnly
+              />
               {detailVendor && <Badge>{detailVendor}</Badge>}
             </>
           )

@@ -3,6 +3,7 @@ import { useQueries } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { ArrowUpRight } from 'lucide-react'
+import { modelOption } from '@/lib/model-name'
 import { useCatalog, type PricingModel } from '@/lib/catalog'
 import { request } from '@/lib/api'
 import { useSession } from '@/lib/session'
@@ -99,11 +100,13 @@ export function ServicePicker(props: {
           disabled={props.disabled || catalog.isPending || empty || Boolean(catalog.error)}
           placeholder={placeholder}
           onValueChange={props.onModelChange}
-          options={models.map((item) => ({
-            value: item.model_name,
-            label: item.model_name,
-            description: item.description,
-          }))}
+          options={models.map((item) => {
+            const option = modelOption(item)
+            return {
+              ...option,
+              description: [option.description, item.description].filter(Boolean).join(' · '),
+            }
+          })}
         />
       </div>
       <div className="service-picker-note">

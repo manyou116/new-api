@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { ImageOff, LoaderCircle, Maximize2 } from 'lucide-react'
 import { Badge, Checkbox, Button } from '@/components/ui'
 import { formatQuota } from '@/lib/format'
+import { useModelDisplayName } from '@/lib/catalog'
 import { useStatus } from '@/lib/status'
 import { toIntlLocale } from '@/i18n/languages'
 import { isRunning, studioTaskContent, type StudioTask } from './contracts'
@@ -16,6 +17,7 @@ export function TaskCard(props: {
   onPreview: () => void
 }) {
   const { t, i18n } = useTranslation()
+  const displayName = useModelDisplayName()
   const status = useStatus()
   const [imageFailed, setImageFailed] = useState(false)
   const content = studioTaskContent(props.task)
@@ -82,7 +84,7 @@ export function TaskCard(props: {
       <div className="studio-task-caption">
         <p title={content.request.prompt}>{content.request.prompt || t('Untitled creation')}</p>
         <div className="row muted">
-          <span title={content.request.model}>{content.request.model}</span>
+          <span title={content.request.model}>{displayName(content.request.model)}</span>
           <span>
             {formatQuota(props.task.quota, status.data, toIntlLocale(i18n.resolvedLanguage))}
           </span>

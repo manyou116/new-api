@@ -18,6 +18,7 @@ import {
   PageHeader,
 } from '@/components/ui'
 import { request } from '@/lib/api'
+import { modelLabel } from '@/lib/model-name'
 import { useCatalog } from '@/lib/catalog'
 import { formatDate } from '@/lib/format'
 import { Pagination } from '@/components/pagination'
@@ -112,6 +113,7 @@ export default function KeysPage() {
       setPage(1)
     }
   }
+  const requestedModel = catalog.models.find((item) => item.model_name === catalog.requestedModel)
   const firstKey = !filter && page === 1 && keys.data?.total === 0 && !keys.data.items.length
   const createKey = (
     <Button
@@ -139,17 +141,18 @@ export default function KeysPage() {
         }
       />
       <APIAddressSelector inline />
-      {catalog.requestedModel &&
-        catalog.models.some((model) => model.model_name === catalog.requestedModel) && (
-          <div className="keys-context-note">
-            <strong>{t('Connect {{model}} with a key', { model: catalog.requestedModel })}</strong>
-            <span className="muted">
-              {t(
-                'Review the selected service group and prices, create a key, then copy it into your app.',
-              )}
-            </span>
-          </div>
-        )}
+      {requestedModel && (
+        <div className="keys-context-note">
+          <strong title={requestedModel.model_name}>
+            {t('Connect {{model}} with a key', { model: modelLabel(requestedModel) })}
+          </strong>
+          <span className="muted">
+            {t(
+              'Review the selected service group and prices, create a key, then copy it into your app.',
+            )}
+          </span>
+        </div>
+      )}
       {(filter || (keys.data && !firstKey)) && (
         <form
           role="search"

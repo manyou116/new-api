@@ -376,7 +376,7 @@ it('keeps workspace navigation mounted when comparing models, opening a key and 
     'page',
   )
   expect(screen.queryByRole('banner', { name: 'Main navigation' })).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Workspace model' }))
+  await user.click(screen.getByRole('button', { name: 'View model details for Workspace model' }))
   const detail = await screen.findByRole('dialog', { name: 'Workspace model' })
   await user.click(within(detail).getByRole('link', { name: /Get your API key/ }))
   await waitFor(() => expect(testRouter.state.location.pathname).toBe('/keys'))

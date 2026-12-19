@@ -126,3 +126,44 @@ it('allows disabling an expired promotion after its comparison price disappears'
     )
   )
 })
+
+it('previews a custom label, saves it separately and restores the automatic name when cleared', async () => {
+  const user = renderEditor(100)
+  const names = { display_name: '', automatic_name: 'GPT-6.3 Astra' }
+  vi.spyOn(api, 'get').mockImplementation(async () => ({
+    data: { success: true, data: { ...names } },
+  }))
+  const put = vi.spyOn(api, 'put').mockImplementation(async (_url, body) => {
+    names.display_name = (body as { display_name: string }).display_name
+    return { data: { success: true, data: { ...names } } }
+  })
+  const open = async () => {
+    await user.click(screen.getByRole('button', { name: 'Display name' }))
+    return screen.findByRole('textbox', { name: 'Display name' })
+  }
+  const input = await open()
+  expect(input).toHaveAttribute('placeholder', 'GPT-6.3 Astra')
+  await user.type(input, '  Astra Plus  ')
+  expect(screen.getByText('Astra Plus')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  )
+  expect(put).toHaveBeenCalledWith(
+    '/api/option/model_pricing/display_name',
+    { display_name: 'Astra Plus' },
+    { params: { model: 'astra' } }
+  )
+  const saved = await open()
+  expect(saved).toHaveValue('Astra Plus')
+  await user.clear(saved)
+  expect(screen.getByText('GPT-6.3 Astra')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(put).toHaveBeenLastCalledWith(
+      '/api/option/model_pricing/display_name',
+      { display_name: '' },
+      { params: { model: 'astra' } }
+    )
+  )
+})

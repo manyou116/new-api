@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Check, ChevronDown, Layers3 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, EmptyState, SearchField, LoadingState, Modal } from '@/components/ui'
+import { ModelName } from '@/components/model-name'
+import { modelLabel } from '@/lib/model-name'
 import { ModelPrice } from '@/components/model-price'
 import { supportsKind } from '@/components/service-picker'
 import { useCatalog } from '@/lib/catalog'
@@ -27,7 +29,9 @@ export function ChatModelPicker(props: {
   const previewModel = available.find((item) => item.model_name === previewName) || selected
   const query = search.trim().toLocaleLowerCase()
   const models = available.filter((item) =>
-    `${item.model_name} ${item.description || ''}`.toLocaleLowerCase().includes(query),
+    `${item.model_name} ${modelLabel(item)} ${item.description || ''}`
+      .toLocaleLowerCase()
+      .includes(query),
   )
   return (
     <>
@@ -46,7 +50,7 @@ export function ChatModelPicker(props: {
       >
         <span className="chat-model-emblem" aria-hidden />
         <span className="chat-model-trigger-copy">
-          <strong>{selected?.model_name || t('Choose a model')}</strong>
+          <strong>{selected ? <ModelName model={selected} /> : t('Choose a model')}</strong>
           <span>
             {group?.id || t('Service plan')} ·{' '}
             {group?.ratio === 'auto' ? t('Automatic routing') : `${group?.ratio ?? '—'}×`}
@@ -135,6 +139,11 @@ export function ChatModelPicker(props: {
                   <Button
                     key={item.model_name}
                     variant="ghost"
+                    aria-label={
+                      modelLabel(item) === item.model_name
+                        ? undefined
+                        : `${modelLabel(item)} ${item.model_name}`
+                    }
                     className={`chat-model-option ${item.model_name === previewModel?.model_name ? 'is-selected' : ''}`}
                     aria-pressed={item.model_name === previewModel?.model_name}
                     disabled={props.disabled}
@@ -143,7 +152,12 @@ export function ChatModelPicker(props: {
                     }}
                   >
                     <span>
-                      <strong>{item.model_name}</strong>
+                      <strong>
+                        <ModelName model={item} />
+                      </strong>
+                      {modelLabel(item) !== item.model_name && (
+                        <span className="chat-model-description">{item.model_name}</span>
+                      )}
                       {item.description && (
                         <span className="chat-model-description">{item.description}</span>
                       )}
@@ -159,7 +173,9 @@ export function ChatModelPicker(props: {
               <div className="chat-model-price">
                 <div className="chat-model-price-heading">
                   <span className="eyebrow">{t('Price for the selected model')}</span>
-                  <strong>{previewModel.model_name}</strong>
+                  <strong>
+                    <ModelName model={previewModel} />
+                  </strong>
                 </div>
                 <ModelPrice
                   key={`${catalog.group}:${previewModel.model_name}`}

@@ -455,7 +455,14 @@ export function ConfirmDialog(props: {
     </Modal>
   )
 }
-export function CopyButton(props: { value: string; label?: string; iconOnly?: boolean }) {
+export function CopyButton(props: {
+  value: string
+  label?: string
+  iconOnly?: boolean
+  children?: ReactNode
+  tooltip?: string
+  className?: string
+}) {
   const { t } = useTranslation()
   const [result, setResult] = useState<{ value: string; ok: boolean } | null>(null)
   const current = result?.value === props.value ? result : null
@@ -466,25 +473,34 @@ export function CopyButton(props: { value: string; label?: string; iconOnly?: bo
     const timeout = window.setTimeout(() => setResult(null), 2200)
     return () => window.clearTimeout(timeout)
   }, [result])
+  const button = (
+    <Button
+      variant="ghost"
+      className={props.className}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(props.value)
+          setResult({ value: props.value, ok: true })
+        } catch {
+          setResult({ value: props.value, ok: false })
+        }
+      }}
+      aria-label={label}
+      showTooltip={props.iconOnly && !props.tooltip}
+      data-copied={copied || undefined}
+    >
+      {props.children}
+      {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
+      {!props.iconOnly && !props.children && (props.label || label)}
+    </Button>
+  )
   return (
     <span className={props.iconOnly ? 'copy-control copy-icon-only' : 'copy-control'}>
-      <Button
-        variant="ghost"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(props.value)
-            setResult({ value: props.value, ok: true })
-          } catch {
-            setResult({ value: props.value, ok: false })
-          }
-        }}
-        aria-label={label}
-        showTooltip={props.iconOnly}
-        data-copied={copied || undefined}
-      >
-        {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
-        {!props.iconOnly && (props.label || label)}
-      </Button>
+      {props.tooltip ? (
+        <ActionTooltip label={copied ? label : props.tooltip}>{button}</ActionTooltip>
+      ) : (
+        button
+      )}
       <span className="sr-only" aria-live="polite">
         {copied ? t('Copied') : null}
       </span>

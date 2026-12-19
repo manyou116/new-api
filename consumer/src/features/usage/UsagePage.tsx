@@ -17,7 +17,7 @@ import {
   Select,
 } from '@/components/ui'
 import { request } from '@/lib/api'
-import { useCatalog } from '@/lib/catalog'
+import { useCatalog, useModelDisplayName } from '@/lib/catalog'
 import { formatBalance, formatDate, formatNumber, formatQuota } from '@/lib/format'
 import { useSession } from '@/lib/session'
 import { useStatus } from '@/lib/status'
@@ -66,6 +66,7 @@ export default function UsagePage(props: {
   const { t, i18n } = useTranslation()
   const site = useStatus()
   const catalog = useCatalog()
+  const displayName = useModelDisplayName()
   const session = useSession()
   const advancedID = useId()
   const filtersID = useId()
@@ -171,10 +172,14 @@ export default function UsagePage(props: {
   ]
   const modelOptions = [
     { value: '', label: t('All models') },
-    ...modelNames.map((value) => ({ value, label: value })),
+    ...modelNames.map((value) => ({
+      value,
+      label: displayName(value),
+      description: displayName(value) !== value ? value : undefined,
+    })),
   ]
   const secondaryFilters = [
-    { label: 'Model', value: filters.model },
+    { label: 'Model', value: filters.model && displayName(filters.model) },
     { label: 'Service group', value: filters.group },
     {
       label: 'Record type',

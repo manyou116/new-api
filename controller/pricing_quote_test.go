@@ -695,3 +695,69 @@ func TestHalfPriceSettingsAndQuotes(t *testing.T) {
 	model.InvalidatePricingCache()
 	assert.Nil(t, quote().Data.Offer)
 }
+
+func TestCatalogDisplayNamesPreserveModelIDs(t *testing.T) {
+	for id, want := range map[string]string{
+		"gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-astra": "GPT-6.2 Astra",
+		"gpt-image-2": "GPT Image 2", "gpt-image-2.6-sunburst": "GPT Image 2.6 Sunburst",
+		"claude-opus-4-6": "Claude Opus 4.6", "claude-sonnet-5": "Claude Sonnet 5",
+		"grok-4.7": "Grok 4.7", "glm-5.2": "GLM-5.2", "codex-auto-review": "Codex Auto Review",
+		"deepseek-v4-pro": "DeepSeek V4 Pro", "deepseek-flash": "DeepSeek Flash",
+		"team/gpt-6.3-astra": "team/gpt-6.3-astra", "gpt-6.3-astra-private": "gpt-6.3-astra-private",
+		"claude-opus-4-6-20260201": "claude-opus-4-6-20260201", "my-Alias": "my-Alias",
+	} {
+		row := catalogPrices([]model.Pricing{{ModelName: id}}, nil)[0]
+		assert.Equal(t, id, row.ModelName)
+		assert.Equal(t, want, row.DisplayName, id)
+	}
+}
+
+func TestModelDisplayNameSettings(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Option{}, &model.SystemTask{}))
+	original := common.OptionMap
+	common.OptionMap = map[string]string{}
+	t.Cleanup(func() { common.OptionMap = original })
+
+	const id = "gpt-6.2-astra"
+	const endpoint = "/api/option/model_pricing/display_name?model=" + id
+	write := func(payload string) int {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPut, endpoint, strings.NewReader(payload))
+		UpdateModelDisplayName(c)
+		return w.Code
+	}
+	for _, invalid := range []string{`{}`, `{"display_name":null}`, `{"display_name":"a\nb"}`, `{"display_name":"a\u202Eb"}`, `{"display_name":"` + strings.Repeat("字", 81) + `"}`} {
+		assert.Equal(t, http.StatusBadRequest, write(invalid))
+	}
+	require.Equal(t, http.StatusOK, write(`{"display_name":"  星辰 6.2  "}`))
+	var option model.Option
+	require.NoError(t, db.First(&option, model.Option{Key: modelDisplayKey(displayNamePrefix, id)}).Error)
+	assert.Equal(t, "星辰 6.2", option.Value)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, endpoint, nil)
+	GetModelDisplayName(c)
+	require.Equal(t, http.StatusOK, w.Code)
+	var response struct {
+		Data map[string]string `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, map[string]string{"display_name": "星辰 6.2", "automatic_name": "GPT-6.2 Astra"}, response.Data)
+
+	items := []model.Pricing{
+		{ModelName: "gpt-6.3-astra", EnableGroup: []string{"default"}, BillingMode: "tiered_expr", BillingExpr: `tier("text", p*4+c*20)`},
+		{ModelName: id, EnableGroup: []string{"default"}, BillingMode: "tiered_expr", BillingExpr: `tier("text", p*8+c*40)`},
+	}
+	rows := catalogPrices(items, map[string]float64{"default": 1})
+	assert.Equal(t, id, rows[1].ModelName)
+	assert.Equal(t, "星辰 6.2", rows[1].DisplayName)
+	offer := quoteHalfPrice(items, items[0], "default", 1)
+	require.NotNil(t, offer)
+	assert.Equal(t, id, offer.Reference)
+	assert.Equal(t, "星辰 6.2", offer.ReferenceDisplayName)
+	assert.Equal(t, "GPT-6.2-ASTRA", modelDisplayName("GPT-6.2-ASTRA"))
+	require.Equal(t, http.StatusOK, write(`{"display_name":" "}`))
+	assert.Equal(t, "GPT-6.2 Astra", catalogPrices(items, nil)[1].DisplayName)
+}
