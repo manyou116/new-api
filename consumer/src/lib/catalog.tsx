@@ -12,7 +12,6 @@ export interface PricingModel {
   vendor_id?: number
   owner_by?: string
   tags?: string
-  half_price?: { reference: string; groups: string[]; expires_at: number }
   supported_endpoint_types: string[]
   enable_groups?: string[]
   billing_mode?: string

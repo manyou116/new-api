@@ -90,14 +90,14 @@ async function renderExplore(
       if (path.startsWith('/api/pricing/quote')) {
         const params = new URL(path, 'http://local').searchParams
         const group = params.get('group')
-        const discounted = params.get('model') === 'Chat 1' && group === 'default'
+        const hasQuote = params.get('model') === 'Chat 1' && group === 'default'
         const within = { p: 0.8, c: 4, cr: 0.04, cc: 1 }
         return Response.json({
           success: true,
           data: {
             group,
             group_ratio: 1,
-            quotes: discounted
+            quotes: hasQuote
               ? [
                   {
                     billing_unit: 'token',
@@ -105,27 +105,10 @@ async function renderExplore(
                     billing_explanation: {
                       status: 'available',
                       unit_prices: within,
-                      context_rates: {
-                        threshold: 272000,
-                        within,
-                        above: { p: 1.6, c: 6, cr: 0.08, cc: 2 },
-                      },
                     },
                   },
                 ]
               : [],
-            half_price: discounted
-              ? {
-                  reference: 'Chat 2',
-                  reference_display_name: displayName ? 'GPT-6.2 Astra' : undefined,
-                  expires_at: 0,
-                  rates: {
-                    threshold: 272000,
-                    within: { p: 1.6, c: 8, cr: 0.08, cc: 2 },
-                    above: { p: 3.2, c: 12, cr: 0.16, cc: 4 },
-                  },
-                }
-              : undefined,
           },
         })
       }
@@ -138,8 +121,6 @@ async function renderExplore(
             display_name: index === 0 ? displayName : undefined,
             supported_endpoint_types: ['openai'],
             enable_groups: permissionsReady ? ['default', 'premium'] : ['default'],
-            half_price:
-              index === 0 ? { reference: 'Chat 2', groups: ['default'], expires_at: 0 } : undefined,
             tags: index === 0 ? 'reasoning, 半价,推荐,新品,半价' : 'reasoning',
           })),
           {
@@ -213,11 +194,6 @@ it('shows each highlighted tag once on the card and keeps ordinary tags in the d
   expect(within(dialog).getByText('reasoning')).toBeVisible()
   expect(within(dialog).queryByText('半价')).not.toBeInTheDocument()
   expect(within(dialog).getByText('$0.0048')).toBeVisible()
-  const user = userEvent.setup()
-  await user.click(within(dialog).getByRole('combobox', { name: 'Input context' }))
-  await user.click(await screen.findByRole('option', { name: '> 272,000' }))
-  expect(within(dialog).getByText('$6.00')).toBeVisible()
-  expect(within(dialog).queryByText('$0.0048')).not.toBeInTheDocument()
 })
 
 it('finds model capabilities and ignores whitespace around a pasted search', async () => {
@@ -239,7 +215,8 @@ it('finds model capabilities and ignores whitespace around a pasted search', asy
   expect(screen.getByRole('article', { name: 'Chat 1' })).toBeVisible()
   await user.clear(search)
   await user.type(search, '半价')
-  expect(screen.getByText('No models found')).toBeVisible()
+  expect(screen.getAllByRole('article')).toHaveLength(1)
+  expect(screen.getByRole('article', { name: 'Chat 1' })).toBeVisible()
 })
 
 it('can clear an empty search without leaving the selected service group', async () => {
@@ -506,28 +483,6 @@ it('verifies group access before showing prices or metrics and excludes unrelate
   ).toBe(false)
 })
 
-it('compares both context bands in the selected group and clears the offer on group change', async () => {
-  await renderExplore()
-  const user = userEvent.setup()
-  const card = await screen.findByRole('article', { name: 'Chat 1' })
-  const item = within(card)
-  expect(await item.findByText('50% less than Chat 2 in this group')).toBeVisible()
-  expect(item.getByText('$0.80')).toBeVisible()
-  const button = item.getByRole('button', { name: 'Compare unit prices' })
-  await user.click(button)
-  expect(button).toHaveAttribute('aria-expanded', 'true')
-  expect(item.getByText('$1.60')).toBeVisible()
-  await user.click(item.getByRole('combobox', { name: 'Input context' }))
-  await user.click(await screen.findByRole('option', { name: '> 272,000' }))
-  expect(item.getByText('$3.20')).toBeVisible()
-  expect(item.getByText('$6.00')).toBeVisible()
-  await user.click(button)
-  expect(item.queryByText('$3.20')).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: /premium/ }))
-  expect(await screen.findByRole('article', { name: 'Premium model' })).toBeVisible()
-  expect(screen.queryByText('Half price')).not.toBeInTheDocument()
-})
-
 it('searches the displayed title and original ID, copies the ID and keeps the same model in links', async () => {
   await renderExplore('/', undefined, undefined, 'GPT-6.3 Astra')
   const user = userEvent.setup()
@@ -535,7 +490,9 @@ it('searches the displayed title and original ID, copies the ID and keeps the sa
   await user.type(search, 'gpt-6.3 astra')
   const card = await screen.findByRole('article', { name: 'GPT-6.3 Astra' })
   expect(screen.getAllByRole('article')).toHaveLength(1)
-  expect(await within(card).findByText('50% less than GPT-6.2 Astra in this group')).toBeVisible()
+  expect(within(card).getByText('Half price')).toBeVisible()
+  expect(await within(card).findByText('$0.80')).toBeVisible()
+  expect(within(card).getByText('$4.00')).toBeVisible()
   const copy = within(card).getByRole('button', { name: 'GPT-6.3 Astra · Copy model ID' })
   await user.hover(copy)
   expect(await screen.findByRole('tooltip')).toHaveTextContent('Copy model ID · Chat 1')

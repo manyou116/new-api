@@ -35,6 +35,8 @@ import { api } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
+import { useCanEditModelPricing } from './api'
+
 const endpoint = '/api/option/model_pricing/display_name'
 const schema = z.object({
   display_name: z
@@ -48,7 +50,19 @@ const schema = z.object({
 type NameForm = z.infer<typeof schema>
 type Names = NameForm & { automatic_name: string }
 
-export function DisplayNameDialog(props: { model: string }) {
+export function ModelDisplaySettings(props: { model: string }) {
+  const { t } = useTranslation()
+  const canEdit = useCanEditModelPricing()
+  if (!canEdit) return null
+  return (
+    <div className='mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3'>
+      <div className='text-sm font-medium'>{t('Model display')}</div>
+      <DisplayNameDialog model={props.model} />
+    </div>
+  )
+}
+
+function DisplayNameDialog(props: { model: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const id = useId()

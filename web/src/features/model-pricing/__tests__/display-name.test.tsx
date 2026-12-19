@@ -24,7 +24,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { HalfPriceDialog } from '../half-price-dialog'
+import { ModelDisplaySettings } from '../display-name-dialog'
 
 afterEach(() => {
   cleanup()
@@ -39,92 +39,17 @@ function renderEditor(role: number) {
   useAuthStore.getState().auth.setUser({ id: 1, username: 'editor', role })
   render(
     <QueryClientProvider client={client}>
-      <HalfPriceDialog model='astra' />
+      <ModelDisplaySettings model='astra' />
     </QueryClientProvider>
   )
   return userEvent.setup()
 }
 
-it('limits the promotion editor to pricing administrators', () => {
+it('limits the display name editor to pricing administrators', () => {
   renderEditor(10)
   expect(
-    screen.queryByRole('button', { name: 'Configure half price' })
+    screen.queryByRole('button', { name: 'Display name' })
   ).not.toBeInTheDocument()
-})
-
-it('saves only the selected reference and eligible groups, independently of the pricing draft', async () => {
-  const user = renderEditor(100)
-  vi.spyOn(api, 'get').mockResolvedValue({
-    data: {
-      success: true,
-      data: {
-        rule: { enabled: false, reference: '', groups: null, expires_at: 0 },
-        candidates: { 'astra-prev': ['default', 'pro'] },
-      },
-    },
-  })
-  const put = vi
-    .spyOn(api, 'put')
-    .mockResolvedValue({ data: { success: true } })
-  await user.click(screen.getByRole('button', { name: 'Configure half price' }))
-  await user.click(
-    await screen.findByRole('switch', { name: 'Show half-price badge' })
-  )
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-  await user.click(screen.getByRole('combobox', { name: 'Comparison model' }))
-  await user.click(await screen.findByRole('option', { name: 'astra-prev' }))
-  expect(screen.getByText('default')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Save' }))
-  await waitFor(() =>
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  )
-  expect(put).toHaveBeenCalledWith(
-    '/api/option/model_pricing/half_price',
-    {
-      enabled: true,
-      reference: 'astra-prev',
-      groups: ['default', 'pro'],
-      expires_at: 0,
-    },
-    { params: { model: 'astra' } }
-  )
-})
-
-it('allows disabling an expired promotion after its comparison price disappears', async () => {
-  const user = renderEditor(100)
-  vi.spyOn(api, 'get').mockResolvedValue({
-    data: {
-      success: true,
-      data: {
-        rule: {
-          enabled: true,
-          reference: 'retired',
-          groups: ['default'],
-          expires_at: 1,
-        },
-        candidates: {},
-      },
-    },
-  })
-  const put = vi
-    .spyOn(api, 'put')
-    .mockResolvedValue({ data: { success: true } })
-  await user.click(screen.getByRole('button', { name: 'Configure half price' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Check the comparison model'
-  )
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-  await user.click(
-    screen.getByRole('switch', { name: 'Show half-price badge' })
-  )
-  await user.click(screen.getByRole('button', { name: 'Save' }))
-  await waitFor(() =>
-    expect(put).toHaveBeenCalledWith(
-      '/api/option/model_pricing/half_price',
-      expect.objectContaining({ enabled: false }),
-      { params: { model: 'astra' } }
-    )
-  )
 })
 
 it('previews a custom label, saves it separately and restores the automatic name when cleared', async () => {

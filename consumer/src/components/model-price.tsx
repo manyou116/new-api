@@ -9,11 +9,7 @@ import { formatDisplayCurrencyFromUSD, formatMoney, formatNumber } from '@/lib/f
 import type { SiteStatus } from '@/lib/status'
 import { Button, Field, Input, Badge } from './ui'
 interface Quote {
-  billing_explanation?: {
-    status: string
-    unit_prices?: Record<string, number>
-    context_rates?: ContextPrices
-  }
+  billing_explanation?: unknown
   supports_token_input?: boolean
   provider?: string
   label: string
@@ -28,20 +24,7 @@ interface Quote {
   request_rules?: Array<{ cond: string; multiplier: number; matched: boolean }>
   unavailable_reason?: string
 }
-export interface ContextPrices {
-  threshold: number
-  within: Record<string, number>
-  above: Record<string, number> | null
-  progressive_input: boolean
-}
-export interface HalfPrice {
-  reference: string
-  reference_display_name?: string
-  expires_at: number
-  rates: ContextPrices
-}
 interface QuoteResponse {
-  half_price?: HalfPrice
   supports_image_count?: boolean
   group: string
   group_ratio: number
@@ -99,7 +82,7 @@ export function useModelQuote(
       previousQuery.queryKey[5] === planId
         ? previous
         : undefined,
-    queryFn: async ({ signal, client, queryKey }) => {
+    queryFn: async ({ signal }) => {
       const endpoint = planId
         ? `/api/subscription/plans/${planId}/pricing/quote`
         : '/api/pricing/quote'
@@ -107,16 +90,6 @@ export function useModelQuote(
         `${endpoint}?model=${encodeURIComponent(model)}&group=${encodeURIComponent(group)}&input_tokens=${sample.input}&output_tokens=${sample.output}&image_count=${sample.images}`,
         { signal },
       )
-      // Re-sort the open catalog when an offer changes, without polling the
-      // entire model list for every visitor.
-      const previous = client.getQueryData<QuoteResponse>(queryKey)
-      if (
-        previous &&
-        (previous.half_price?.reference !== response.half_price?.reference ||
-          previous.half_price?.expires_at !== response.half_price?.expires_at)
-      ) {
-        void client.invalidateQueries({ queryKey: [planId ? 'plan-pricing' : 'catalog'] })
-      }
       return {
         ...response,
         input_tokens: response.input_tokens ?? sample.input,
@@ -127,7 +100,6 @@ export function useModelQuote(
     enabled: enabled && !!model && !!group && group !== 'auto',
     retry: false,
     staleTime: 30_000,
-    refetchInterval: (query) => (query.state.data?.half_price ? 60_000 : false),
   })
 }
 

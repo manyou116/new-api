@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
@@ -54,13 +54,17 @@ async function renderPrices(
   return view
 }
 
-it('ignores manual half-price tags without server confirmation and keeps the quoted price', async () => {
+it('recognizes only exact half-price tags once and keeps the quoted price', async () => {
   const view = await renderPrices({ chat: [{ billing_unit: 'request', usd: 0.42 }] })
   const model = { model_name: 'chat', supported_endpoint_types: ['openai'] }
   const list = (tags: string) => <ModelPriceList group="codeplan" models={[{ ...model, tags }]} />
-  view.rerender(list('半价'))
+  view.rerender(list(' 半价 ,半价'))
+  expect(screen.getByText('Half price')).toBeVisible()
+  view.rerender(list(''))
   expect(screen.queryByText('Half price')).not.toBeInTheDocument()
   expect(await screen.findByText('$0.42')).toBeVisible()
+  view.rerender(list('推荐，半价'))
+  expect(screen.getByText('Half price')).toBeVisible()
   view.rerender(list('非半价'))
   expect(screen.queryByText('Half price')).not.toBeInTheDocument()
   expect(screen.getByText('$0.42')).toBeVisible()
@@ -242,15 +246,13 @@ it.each([0.075, 0])(
   },
 )
 
-it('puts an eligible offer first and expires its comparison and badge without changing the quoted rate', async () => {
+it('puts tagged models first while using the plan quote unchanged', async () => {
   const userClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const i18n = createInstance()
   await i18n.init({ lng: 'en', resources: { en: { translation: {} } } })
-  const expires = Math.floor(Date.now() / 1000) + 120
-  const promotion = { reference: 'A', groups: ['help'], expires_at: expires }
   const models = [
     { model_name: 'A', supported_endpoint_types: ['openai'] },
-    { model_name: 'Z', supported_endpoint_types: ['openai'], half_price: promotion },
+    { model_name: 'Z', supported_endpoint_types: ['openai'], tags: '半价' },
   ]
   const fetcher = vi.fn(async (path: string) => {
     const url = new URL(path, 'http://local')
@@ -261,9 +263,6 @@ it('puts an eligible offer first and expires its comparison and badge without ch
       data: {
         group: 'help',
         group_ratio: 1,
-        half_price: sale
-          ? { ...promotion, rates: { within: { p: 8, c: 40 }, threshold: 0 } }
-          : undefined,
         quotes: [
           {
             billing_unit: 'token',
@@ -288,20 +287,10 @@ it('puts an eligible offer first and expires its comparison and badge without ch
   try {
     expect(await screen.findByText('Half price')).toBeVisible()
     expect(screen.getAllByRole('article')[0]).toHaveAccessibleName('Z')
-    expect(screen.getByText('50% less than A in this group')).toBeVisible()
+    expect(await screen.findByText('$4.00')).toBeVisible()
     expect(fetcher).toHaveBeenCalledTimes(2)
-    view.unmount()
-    vi.useFakeTimers()
-    const next = render(ui)
-    expect(screen.getByText('Half price')).toBeVisible()
-    act(() => vi.advanceTimersByTime(120000))
-    expect(screen.queryByText('Half price')).not.toBeInTheDocument()
-    expect(screen.queryByText('50% less than A in this group')).not.toBeInTheDocument()
-    expect(screen.getAllByRole('article')[0]).toHaveAccessibleName('A')
-    expect(screen.getByText('$4.00')).toBeVisible()
-    next.unmount()
   } finally {
-    vi.useRealTimers()
+    view.unmount()
     userClient.clear()
   }
 })

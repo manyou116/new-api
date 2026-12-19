@@ -21,7 +21,7 @@ import {
 } from '@/components/ui'
 import { ServiceGroupOptions } from '@/components/service-group-options'
 import { Pagination } from '@/components/pagination'
-import { ModelHighlights, modelTags, useHalfPriceModels } from '@/components/model-highlights'
+import { ModelHighlights, modelTags, halfPriceModels } from '@/components/model-highlights'
 import { ModelPriceSummary } from '@/components/model-price-list'
 import { ModelHealth } from './ModelHealth'
 import { ModelDetails } from './ModelDetails'
@@ -62,7 +62,7 @@ export default function ExplorePage() {
       : catalog.requestedModel
   const detail = catalog.allModels.find((model) => model.model_name === detailName)
   const available = new Set(catalog.models.map((model) => model.model_name))
-  const promoted = useHalfPriceModels(catalog.accessError ? [] : catalog.models, catalog.group)
+  const promoted = halfPriceModels(catalog.allModels)
   const vendors = new Map(catalog.vendors.map((vendor) => [vendor.id, vendor.name]))
   const detailVendor = detail?.vendor_id != null ? vendors.get(detail.vendor_id) : undefined
   const term = search.trim().toLowerCase()
@@ -145,12 +145,7 @@ export default function ExplorePage() {
                   <h2 aria-label={modelLabel(model)}>
                     <ModelName model={model} copy />
                   </h2>
-                  <ModelHighlights
-                    tags={model.tags}
-                    group={catalog.group}
-                    model={model.model_name}
-                    promoted={promoted.has(model.model_name)}
-                  />
+                  <ModelHighlights tags={model.tags} />
                 </div>
                 <span className="model-catalog-vendor">
                   {vendors.get(model.vendor_id ?? 0) || t(isImage ? 'Image creation' : 'AI model')}
@@ -295,12 +290,7 @@ export default function ExplorePage() {
         titleAction={
           detail && (
             <>
-              <ModelHighlights
-                tags={detail.tags}
-                group={catalog.group}
-                model={detail.model_name}
-                promoted={promoted.has(detail.model_name)}
-              />
+              <ModelHighlights tags={detail.tags} />
               <CopyButton
                 value={detail.model_name}
                 label={t('Copy model ID')}

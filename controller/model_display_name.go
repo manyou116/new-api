@@ -17,12 +17,13 @@ import (
 // dots, slashes, or provider prefixes as option paths.
 const displayNamePrefix = "ModelDisplayName_"
 
-func modelDisplayKey(prefix, name string) string {
-	return prefix + hex.EncodeToString(common.Sha256Raw([]byte(name)))
+func modelDisplayKey(name string) string {
+	return displayNamePrefix + hex.EncodeToString(common.Sha256Raw([]byte(name)))
 }
 
+// Keep retired promotion settings out of the general options API.
 func isModelDisplayOption(key string) bool {
-	return strings.HasPrefix(key, displayNamePrefix) || strings.HasPrefix(key, halfPricePrefix)
+	return strings.HasPrefix(key, displayNamePrefix) || strings.HasPrefix(key, "ModelHalfPrice_")
 }
 
 var (
@@ -72,7 +73,7 @@ func automaticModelName(id string) string {
 }
 
 func customModelName(id string) string {
-	key := modelDisplayKey(displayNamePrefix, id)
+	key := modelDisplayKey(id)
 	common.OptionMapRWMutex.RLock()
 	defer common.OptionMapRWMutex.RUnlock()
 	return common.OptionMap[key]
@@ -111,9 +112,22 @@ func UpdateModelDisplayName(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
-	if err := model.UpdateOption(modelDisplayKey(displayNamePrefix, id), label); err != nil {
+	if err := model.UpdateOption(modelDisplayKey(id), label); err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	common.ApiSuccess(c, gin.H{"display_name": label, "automatic_name": automaticModelName(id)})
+}
+
+type catalogPrice struct {
+	model.Pricing
+	DisplayName string `json:"display_name"`
+}
+
+func catalogPrices(items []model.Pricing) []catalogPrice {
+	result := make([]catalogPrice, len(items))
+	for i, item := range items {
+		result[i] = catalogPrice{Pricing: item, DisplayName: modelDisplayName(item.ModelName)}
+	}
+	return result
 }

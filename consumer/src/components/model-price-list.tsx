@@ -6,12 +6,7 @@ import { ModelName } from './model-name'
 import { modelLabel } from '@/lib/model-name'
 import type { PricingModel } from '@/lib/catalog'
 import { formatMoney, formatNumber } from '@/lib/format'
-import {
-  ModelHighlights,
-  HalfPriceSummary,
-  useCurrentOffer,
-  useHalfPriceModels,
-} from './model-highlights'
+import { ModelHighlights, halfPriceModels } from './model-highlights'
 import { ModelPrice, RequestPrice, useModelQuote } from './model-price'
 import { modelCategory } from './service-picker'
 import { Button, EmptyState, SearchField } from './ui'
@@ -30,7 +25,7 @@ export function ModelPriceList(props: { models: PricingModel[]; group: string; p
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [search, setSearch] = useState('')
   const [expanded, setExpanded] = useState('')
-  const promoted = useHalfPriceModels(props.models, props.group)
+  const promoted = halfPriceModels(props.models)
   const query = search.trim().toLowerCase()
   const models = props.models
     .filter(
@@ -80,7 +75,6 @@ export function ModelPriceList(props: { models: PricingModel[]; group: string; p
           <ModelPriceRow
             key={`${props.group}:${model.model_name}`}
             model={model}
-            promoted={promoted.has(model.model_name)}
             group={props.group}
             planId={props.planId}
             expanded={expanded === model.model_name}
@@ -113,43 +107,20 @@ export function ModelPriceSummary(props: {
     props.enabled !== false,
     props.planId,
   )
-  const offer = useCurrentOffer(query)
   const quotes = props.enabled === false || query.error ? [] : query.data?.quotes || []
   const quote = quotes.length === 1 ? quotes[0] : undefined
-  const data = quote?.billing_explanation
+  const explanation = quote?.billing_explanation
+  const data =
+    explanation && typeof explanation === 'object' && !Array.isArray(explanation)
+      ? (explanation as Record<string, unknown>)
+      : {}
   const rates =
-    data?.status === 'available' &&
+    data.status === 'available' &&
     data.unit_prices &&
     typeof data.unit_prices === 'object' &&
     !Array.isArray(data.unit_prices)
-      ? data.unit_prices
+      ? (data.unit_prices as Record<string, unknown>)
       : null
-  const example = props.showExample &&
-    quote?.billing_unit === 'token' &&
-    rates &&
-    !quote.unavailable_reason &&
-    typeof quote.usd === 'number' &&
-    Number.isFinite(quote.usd) &&
-    quote.usd >= 0 && (
-      <div className="price-summary-example">
-        <span>
-          {t('for this example')} <strong>{formatMoney(quote.usd, 'USD', locale)}</strong>
-        </span>
-        <small>
-          {t('{{input}} input + {{output}} output tokens', {
-            input: formatNumber(query.data?.input_tokens || 0, locale),
-            output: formatNumber(query.data?.output_tokens || 0, locale),
-          })}
-        </small>
-        {props.compact && (
-          <small>
-            {t(
-              'Tokens measure text processed by the model. Your service plan multiplier adjusts its price.',
-            )}
-          </small>
-        )}
-      </div>
-    )
   let content: ReactNode
   if (props.enabled === false) {
     content = (
@@ -189,19 +160,6 @@ export function ModelPriceSummary(props: {
   ) {
     content = <RequestPrice quote={quote} />
   } else if (rates && quote?.billing_unit === 'token' && !quote.unavailable_reason) {
-    if (offer) {
-      return (
-        <HalfPriceSummary
-          key={JSON.stringify([props.model, props.group, props.planId, offer.reference])}
-          offer={offer}
-          rates={rates}
-          context={data?.context_rates}
-          columns={priceColumns}
-          example={example}
-          sampleInput={query.data?.input_tokens ?? 0}
-        />
-      )
-    }
     content = (
       <dl className="price-comparison-values">
         {(props.compact ? priceColumns.slice(0, 2) : priceColumns).map((column) => {
@@ -257,14 +215,38 @@ export function ModelPriceSummary(props: {
       {rates && quote?.billing_unit === 'token' && !quote.unavailable_reason && (
         <span className="price-summary-unit">{t('USD per million tokens')}</span>
       )}
-      {example}
+      {props.showExample &&
+        quote?.billing_unit === 'token' &&
+        rates &&
+        !quote.unavailable_reason &&
+        typeof quote.usd === 'number' &&
+        Number.isFinite(quote.usd) &&
+        quote.usd >= 0 && (
+          <div className="price-summary-example">
+            <span>
+              {t('for this example')} <strong>{formatMoney(quote.usd, 'USD', locale)}</strong>
+            </span>
+            <small>
+              {t('{{input}} input + {{output}} output tokens', {
+                input: formatNumber(query.data?.input_tokens || 0, locale),
+                output: formatNumber(query.data?.output_tokens || 0, locale),
+              })}
+            </small>
+            {props.compact && (
+              <small>
+                {t(
+                  'Tokens measure text processed by the model. Your service plan multiplier adjusts its price.',
+                )}
+              </small>
+            )}
+          </div>
+        )}
     </div>
   )
 }
 
 function ModelPriceRow(props: {
   model: PricingModel
-  promoted: boolean
   group: string
   planId?: number
   expanded: boolean
@@ -287,13 +269,7 @@ function ModelPriceRow(props: {
               <h3 id={`${id}-name`} aria-label={modelLabel(props.model)}>
                 <ModelName model={props.model} copy />
               </h3>
-              <ModelHighlights
-                tags={props.model.tags}
-                model={props.model.model_name}
-                group={props.group}
-                planId={props.planId}
-                promoted={props.promoted}
-              />
+              <ModelHighlights tags={props.model.tags} />
             </div>
             <span>{category === 'image' ? t('Image creation') : t('AI model')}</span>
           </div>

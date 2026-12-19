@@ -92,8 +92,7 @@ func writePricingQuote(c *gin.Context, userGroup string, acceptUnsetPrice bool) 
 			*field.value = value
 		}
 	}
-	items := model.GetPricing()
-	for _, item := range items {
+	for _, item := range model.GetPricing() {
 		if item.ModelName != name || (!slices.Contains(item.EnableGroup, group) && !slices.Contains(item.EnableGroup, "all")) {
 			continue
 		}
@@ -109,18 +108,12 @@ func writePricingQuote(c *gin.Context, userGroup string, acceptUnsetPrice bool) 
 				}
 			}
 		}
-		response := gin.H{
+		common.ApiSuccess(c, gin.H{
 			"model": name, "group": group, "group_ratio": ratio, "currency": "USD",
 			"input_tokens": scenario.InputTokens, "output_tokens": scenario.OutputTokens,
 			"image_count": scenario.ImageCount, "estimated": true,
 			"quotes": quotes, "supports_image_count": common.IsImageGenerationModel(item.ModelName) || slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeImageGeneration),
-		}
-		if len(quotes) == 1 && quotes[0].BillingUnit == "token" && quotes[0].Explanation.Status == "available" && quotes[0].UnavailableReason == "" {
-			if offer := quoteHalfPrice(items, item, group, ratio); offer != nil {
-				response["half_price"] = offer
-			}
-		}
-		common.ApiSuccess(c, response)
+		})
 		return
 	}
 	common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Invalid parameters"), nil)

@@ -176,7 +176,7 @@ func GetSubscriptionPlanPricing(c *gin.Context) {
 		return
 	}
 	items := filterPricingByUsableGroups(model.GetPricing(), map[string]string{preview.Group: ""})
-	preview.Models = catalogPrices(items, map[string]float64{preview.Group: preview.GroupRatio})
+	preview.Models = catalogPrices(items)
 	common.ApiSuccess(c, preview)
 }
 
