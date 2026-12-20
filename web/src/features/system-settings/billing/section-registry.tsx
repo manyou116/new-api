@@ -73,6 +73,8 @@ const BILLING_SECTIONS = [
               settings['quota_setting.enable_free_model_pre_consume'],
             waive_failed_responses:
               settings['quota_setting.waive_failed_responses'],
+            waive_interrupted_streams:
+              settings['quota_setting.waive_interrupted_streams'],
           },
         }}
         complianceConfirmed={

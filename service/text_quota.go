@@ -398,6 +398,11 @@ func usageSemanticFromUsage(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) 
 }
 
 func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage, extraContent []*common.Message) {
+	if operation_setting.ShouldWaiveInterruptedStreams() && relayInfo.IsStream &&
+		relayInfo.StreamStatus != nil && !common.IsImageGenerationModel(relayInfo.OriginModelName) &&
+		(!relayInfo.StreamStatus.IsNormalEnd() || relayInfo.StreamStatus.HasErrors() || relayInfo.StreamStatus.ResponseFailed()) {
+		relayInfo.WaiveFailedResponsesCharge = true
+	}
 	if relayInfo.WaiveFailedResponsesCharge {
 		err := SettleBilling(ctx, relayInfo, 0)
 		other := GenerateTextOtherInfo(ctx, relayInfo, 0, 0, 0, 0, 0, 0, 0)

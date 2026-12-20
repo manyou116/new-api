@@ -59,6 +59,7 @@ const quotaSchema = z.object({
   quota_setting: z.object({
     enable_free_model_pre_consume: z.boolean(),
     waive_failed_responses: z.boolean(),
+    waive_interrupted_streams: z.boolean(),
     trust_quota_usd: z.preprocess(
       (value) => (value === '' ? undefined : value),
       z.coerce
@@ -279,6 +280,34 @@ export function QuotaSettingsSection({
                 </FormItem>
               )}
             />
+
+            <SettingsFormGridItem span='full'>
+              <FormField
+                control={form.control}
+                name='quota_setting.waive_interrupted_streams'
+                render={({ field }) => (
+                  <SettingsSwitchItem>
+                    <SettingsSwitchContent>
+                      <FormLabel>
+                        {t('Do not charge for interrupted text streams')}
+                      </FormLabel>
+                      <FormDescription>
+                        {t(
+                          'When enabled, interrupted streaming responses do not charge their reserved or reported text usage.'
+                        )}
+                      </FormDescription>
+                    </SettingsSwitchContent>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                        disabled={updateOption.isPending}
+                      />
+                    </FormControl>
+                  </SettingsSwitchItem>
+                )}
+              />
+            </SettingsFormGridItem>
 
             <SettingsFormGridItem span='full'>
               <FormField

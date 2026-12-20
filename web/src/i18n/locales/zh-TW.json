@@ -2211,6 +2211,8 @@
     "Displays the mobile sidebar.": "顯示流動側邊欄。",
     "Divide by exchange rate (÷ {{rate}})": "除以匯率（÷ {{rate}}）",
     "Do not charge for failed Responses text streams": "Responses 文字串流失敗不扣費",
+    "Do not charge for interrupted text streams": "文字串流中斷不扣費",
+    "When enabled, interrupted streaming responses do not charge their reserved or reported text usage.": "開啟後，文字串流回應中斷時不扣除預扣或實際文字用量。",
     "Do not keep sessions": "不保持",
     "Do not over-trust this feature. IP may be spoofed. Please use with nginx, CDN and other gateways.": "請勿過度信任此功能，IP 可能被偽造，請配合 nginx 和 cdn 等閘道使用",
     "Do not repeat check-in; only once per day": "請勿重複簽到；每天僅一次",

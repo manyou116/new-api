@@ -2211,6 +2211,8 @@
     "Displays the mobile sidebar.": "Affiche la barre latérale mobile.",
     "Divide by exchange rate (÷ {{rate}})": "Diviser par le taux (÷ {{rate}})",
     "Do not charge for failed Responses text streams": "Ne pas facturer les flux texte Responses en échec",
+    "Do not charge for interrupted text streams": "Ne pas facturer les flux texte interrompus",
+    "When enabled, interrupted streaming responses do not charge their reserved or reported text usage.": "Lorsque cette option est activée, les flux texte interrompus ne sont pas facturés.",
     "Do not keep sessions": "Sans maintien de session",
     "Do not over-trust this feature. IP may be spoofed. Please use with nginx, CDN and other gateways.": "Ne faites pas trop confiance à cette fonctionnalité. L'IP peut être usurpée. Veuillez l'utiliser avec nginx, CDN et autres passerelles.",
     "Do not repeat check-in; only once per day": "Ne répétez pas le check-in ; une seule fois par jour",

@@ -289,6 +289,7 @@ export type BillingSettings = {
   'quota_setting.trust_quota_usd': number
   'quota_setting.pre_consume_multiplier': number
   'quota_setting.waive_failed_responses': boolean
+  'quota_setting.waive_interrupted_streams': boolean
   QuotaPerUnit: number
   USDExchangeRate: number
   'general_setting.quota_display_type': string

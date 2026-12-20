@@ -2211,6 +2211,8 @@
     "Displays the mobile sidebar.": "Displays the mobile sidebar.",
     "Divide by exchange rate (÷ {{rate}})": "Divide by exchange rate (÷ {{rate}})",
     "Do not charge for failed Responses text streams": "Do not charge for failed Responses text streams",
+    "Do not charge for interrupted text streams": "Do not charge for interrupted text streams",
+    "When enabled, interrupted streaming responses do not charge their reserved or reported text usage.": "When enabled, interrupted streaming responses do not charge their reserved or reported text usage.",
     "Do not keep sessions": "Do not keep sessions",
     "Do not over-trust this feature. IP may be spoofed. Please use with nginx, CDN and other gateways.": "Do not over-trust this feature. IP may be spoofed. Please use with nginx, CDN and other gateways.",
     "Do not repeat check-in; only once per day": "Do not repeat check-in; only once per day",

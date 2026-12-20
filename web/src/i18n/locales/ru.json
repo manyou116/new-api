@@ -2211,6 +2211,8 @@
     "Displays the mobile sidebar.": "Отображает мобильную боковую панель.",
     "Divide by exchange rate (÷ {{rate}})": "Разделить на курс (÷ {{rate}})",
     "Do not charge for failed Responses text streams": "Не списывать плату за сбой текстового потока Responses",
+    "Do not charge for interrupted text streams": "Не списывать плату за прерванные текстовые потоки",
+    "When enabled, interrupted streaming responses do not charge their reserved or reported text usage.": "Если включено, прерванные текстовые потоки не тарифицируются.",
     "Do not keep sessions": "Не сохранять привязку",
     "Do not over-trust this feature. IP may be spoofed. Please use with nginx, CDN and other gateways.": "Не доверяйте этой функции слишком сильно. IP может быть подделан. Используйте с nginx, CDN и другими шлюзами.",
     "Do not repeat check-in; only once per day": "Не повторяйте отметку; только один раз в день",

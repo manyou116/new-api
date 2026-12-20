@@ -14,9 +14,11 @@ type QuotaSetting struct {
 	TrustQuotaUSD             float64 `json:"trust_quota_usd"`               // 钱包免预扣门槛，0 表示禁用
 	PreConsumeMultiplier      float64 `json:"pre_consume_multiplier"`        // 预计输入费用的预扣倍率，仅影响预留
 	WaiveFailedResponses      bool    `json:"waive_failed_responses"`
+	WaiveInterruptedStreams   bool    `json:"waive_interrupted_streams"`
 }
 
 const WaiveFailedResponsesOptionKey = "quota_setting.waive_failed_responses"
+const WaiveInterruptedStreamsOptionKey = "quota_setting.waive_interrupted_streams"
 
 // 默认配置
 var quotaSetting = QuotaSetting{
@@ -24,6 +26,7 @@ var quotaSetting = QuotaSetting{
 	TrustQuotaUSD:             10,
 	PreConsumeMultiplier:      1,
 	WaiveFailedResponses:      true,
+	WaiveInterruptedStreams:   false,
 }
 
 func init() {
@@ -41,9 +44,15 @@ func ShouldWaiveFailedResponses() bool {
 	return quotaSetting.WaiveFailedResponses
 }
 
+func ShouldWaiveInterruptedStreams() bool {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return quotaSetting.WaiveInterruptedStreams
+}
+
 // ValidateQuotaOption validates billing settings before they are persisted.
 func ValidateQuotaOption(key, value string) error {
-	if key == WaiveFailedResponsesOptionKey {
+	if key == WaiveFailedResponsesOptionKey || key == WaiveInterruptedStreamsOptionKey {
 		if value != "true" && value != "false" {
 			return fmt.Errorf("%s must be true or false", key)
 		}

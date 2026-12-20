@@ -2211,6 +2211,8 @@
     "Displays the mobile sidebar.": "Hiển thị thanh bên di động.",
     "Divide by exchange rate (÷ {{rate}})": "Chia cho tỷ giá (÷ {{rate}})",
     "Do not charge for failed Responses text streams": "Không tính phí khi luồng văn bản Responses thất bại",
+    "Do not charge for interrupted text streams": "Không tính phí khi luồng văn bản bị gián đoạn",
+    "When enabled, interrupted streaming responses do not charge their reserved or reported text usage.": "Khi bật, các luồng văn bản bị gián đoạn sẽ không bị tính phí.",
     "Do not keep sessions": "Không giữ phiên",
     "Do not over-trust this feature. IP may be spoofed. Please use with nginx, CDN and other gateways.": "Đừng tin tưởng quá mức vào tính năng này. IP có thể bị giả mạo. Hãy sử dụng cùng với nginx, CDN và các gateway khác.",
     "Do not repeat check-in; only once per day": "Không lặp lại check-in; chỉ một lần mỗi ngày",

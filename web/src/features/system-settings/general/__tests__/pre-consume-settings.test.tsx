@@ -48,6 +48,7 @@ function Fixture() {
             quota_setting: {
               enable_free_model_pre_consume: true,
               waive_failed_responses: true,
+              waive_interrupted_streams: false,
               trust_quota_usd: 10,
               pre_consume_multiplier: 1,
             },
@@ -147,6 +148,23 @@ test('disabling waived charges saves the Responses billing switch as false', asy
     expect(api.put).toHaveBeenCalledWith('/api/option/', {
       key: 'quota_setting.waive_failed_responses',
       value: false,
+    })
+  )
+})
+
+test('enabling interrupted stream waiver saves the global switch', async () => {
+  const user = userEvent.setup()
+  await renderSettings()
+  const toggle = screen.getByRole('switch', {
+    name: 'Do not charge for interrupted text streams',
+  })
+  expect(toggle).not.toBeChecked()
+  await user.click(toggle)
+  await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+  await waitFor(() =>
+    expect(api.put).toHaveBeenCalledWith('/api/option/', {
+      key: 'quota_setting.waive_interrupted_streams',
+      value: true,
     })
   )
 })

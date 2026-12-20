@@ -2211,6 +2211,8 @@
     "Displays the mobile sidebar.": "モバイルサイドバーを表示します。",
     "Divide by exchange rate (÷ {{rate}})": "為替レートで割る（÷ {{rate}}）",
     "Do not charge for failed Responses text streams": "失敗した Responses テキストストリームは課金しない",
+    "Do not charge for interrupted text streams": "中断されたテキストストリームは課金しない",
+    "When enabled, interrupted streaming responses do not charge their reserved or reported text usage.": "有効にすると、中断されたテキストストリームは課金されません。",
     "Do not keep sessions": "セッションを維持しない",
     "Do not over-trust this feature. IP may be spoofed. Please use with nginx, CDN and other gateways.": "この機能を過信しないでください。IPは偽装される可能性があります。nginx、CDNなどのゲートウェイと併用してください。",
     "Do not repeat check-in; only once per day": "チェックインを繰り返さないでください；1日1回のみ",
