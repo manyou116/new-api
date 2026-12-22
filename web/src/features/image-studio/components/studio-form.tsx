@@ -56,11 +56,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Slider } from '@/components/ui/slider'
 import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import type { GroupOption, ModelOption } from '@/features/playground/types'
 import { useDebounce } from '@/hooks/use-debounce'
-import { formatQuota } from '@/lib/format'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber, formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { estimateImageStudioCost } from '../api'
@@ -118,7 +121,9 @@ type StudioFormProps = {
 }
 
 export function StudioForm(props: StudioFormProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const [animation, setAnimation] = useState(props.initialValues?.animation)
   const [files, setFiles] = useState<File[]>(props.initialFiles ?? [])
   const [isPromptDragging, setIsPromptDragging] = useState(false)
   const form = useForm<ImageStudioFormValues>({
@@ -135,9 +140,13 @@ export function StudioForm(props: StudioFormProps) {
   const mode = imageStudioModeForFiles(files)
   const selectedGroup = form.watch('group')
   const selectedModel = form.watch('model')
+  const gifSupported =
+    /^gpt-image-2\.6-(sunburst|flare)(-\d{4}-\d{2}-\d{2})?$/.test(selectedModel)
+  const gif = gifSupported ? animation : undefined
   const prompt = form.watch('prompt')
   const count = form.watch('count')
-  const size = form.watch('size')
+  const staticSize = form.watch('size')
+  const size = gif ? 'auto' : staticSize
   const quality = form.watch('quality')
   const debouncedPrompt = useDebounce(prompt, 700)
   const canEstimate =
@@ -154,6 +163,7 @@ export function StudioForm(props: StudioFormProps) {
       selectedGroup,
       selectedModel,
       debouncedPrompt,
+      gif,
       size,
       quality,
       count,
@@ -165,6 +175,7 @@ export function StudioForm(props: StudioFormProps) {
           group: selectedGroup,
           model: selectedModel,
           prompt: debouncedPrompt,
+          ...gif,
           count,
           size: size === 'default' ? '' : size,
           quality: quality === 'default' ? '' : quality,
@@ -242,7 +253,7 @@ export function StudioForm(props: StudioFormProps) {
   }
 
   const submit = form.handleSubmit(async (values) => {
-    await props.onSubmit(values, files)
+    await props.onSubmit({ ...values, size, animation: gif }, files)
   })
 
   const submitLabel =
@@ -311,6 +322,7 @@ export function StudioForm(props: StudioFormProps) {
                     form.setValue('group', value, { shouldValidate: true })
                     form.setValue('model', '')
                     form.setValue('size', 'default')
+                    setAnimation(undefined)
                     form.setValue('quality', 'default')
                     props.onGroupChange(value)
                   }}
@@ -348,6 +360,7 @@ export function StudioForm(props: StudioFormProps) {
                     if (value === null) return
                     form.setValue('model', value, { shouldValidate: true })
                     form.setValue('size', 'default')
+                    setAnimation(undefined)
                     form.setValue('quality', 'default')
                     props.onModelChange(value)
                   }}
@@ -504,98 +517,187 @@ export function StudioForm(props: StudioFormProps) {
               />
             </Field>
 
-            <div className='grid grid-cols-2 gap-3'>
-              <Field>
-                <FieldLabel htmlFor='image-studio-aspect-ratio'>
-                  {t('Aspect ratio')}
-                </FieldLabel>
-                <Select
-                  items={[
-                    { value: 'default', label: t('Automatic') },
-                    ...aspectRatioOptions.map((ratio) => ({
-                      value: ratio,
-                      label: ratio,
-                    })),
-                  ]}
-                  value={selectedAspectRatio}
-                  onValueChange={(value) => {
-                    if (value === null) return
-                    if (value === 'default') {
-                      form.setValue('size', 'default', { shouldDirty: true })
-                      return
-                    }
-                    selectSizePreset(
-                      compatibleSizePresets.filter(
-                        (preset) => preset.aspect_ratio === value
+            {gifSupported && (
+              <div className='space-y-3'>
+                <div className='flex items-center gap-3'>
+                  <Switch
+                    id='studio-gif'
+                    checked={!!gif}
+                    onCheckedChange={(checked) =>
+                      setAnimation(
+                        checked
+                          ? {
+                              output_format: 'gif',
+                              frame_count: 9,
+                              frame_duration_ms: 200,
+                            }
+                          : undefined
                       )
-                    )
-                  }}
-                >
-                  <SelectTrigger
-                    id='image-studio-aspect-ratio'
-                    className='w-full'
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent alignItemWithTrigger={false}>
-                    <SelectGroup>
-                      <SelectItem value='default'>{t('Automatic')}</SelectItem>
-                      {aspectRatioOptions.map((ratio) => (
-                        <SelectItem key={ratio} value={ratio}>
-                          {ratio}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor='image-studio-resolution'>
-                  {t('Resolution')}
-                </FieldLabel>
-                <Select
-                  items={[
-                    { value: 'default', label: t('Automatic') },
-                    ...tierOptions,
-                  ]}
-                  value={selectedTier}
-                  onValueChange={(value) => {
-                    if (value === null) return
-                    if (value === 'default') {
-                      form.setValue('size', 'default', { shouldDirty: true })
-                      return
                     }
-                    const next = compatibleSizePresets.find(
-                      (preset) =>
-                        preset.tier === value &&
-                        (selectedAspectRatio === 'default' ||
-                          preset.aspect_ratio === selectedAspectRatio)
-                    )
-                    form.setValue(
-                      'size',
-                      next ? imageStudioSizeValue(next) : 'default',
-                      { shouldDirty: true, shouldValidate: true }
-                    )
-                  }}
-                >
-                  <SelectTrigger
-                    id='image-studio-resolution'
-                    className='w-full'
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent alignItemWithTrigger={false}>
-                    <SelectGroup>
-                      <SelectItem value='default'>{t('Automatic')}</SelectItem>
-                      {tierOptions.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </Field>
+                  />
+                  <FieldLabel htmlFor='studio-gif'>GIF</FieldLabel>
+                  {gif && (
+                    <output className='text-muted-foreground ms-auto text-sm tabular-nums'>
+                      {t('{{seconds}} s per loop', {
+                        seconds: formatNumber(
+                          (gif.frame_count * gif.frame_duration_ms) / 1000,
+                          locale
+                        ),
+                      })}
+                    </output>
+                  )}
+                </div>
+                {gif && (
+                  <div className='grid grid-cols-2 gap-3'>
+                    <Field>
+                      <FieldLabel htmlFor='gif-frames'>
+                        {t('Frames')} · {formatNumber(gif.frame_count, locale)}
+                      </FieldLabel>
+                      <Slider
+                        className='py-2'
+                        id='gif-frames'
+                        min={2}
+                        max={16}
+                        value={[gif.frame_count]}
+                        onValueChange={(next) =>
+                          setAnimation({
+                            ...gif,
+                            frame_count: Array.isArray(next) ? next[0] : next,
+                          })
+                        }
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor='gif-duration'>
+                        {t('Frame duration')} ·{' '}
+                        {formatNumber(gif.frame_duration_ms, locale)} ms
+                      </FieldLabel>
+                      <Slider
+                        className='py-2'
+                        id='gif-duration'
+                        min={20}
+                        max={2000}
+                        step={10}
+                        value={[gif.frame_duration_ms]}
+                        onValueChange={(next) =>
+                          setAnimation({
+                            ...gif,
+                            frame_duration_ms: Array.isArray(next)
+                              ? next[0]
+                              : next,
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                )}
+              </div>
+            )}
+            <div className='grid grid-cols-2 gap-3'>
+              {!gif && (
+                <>
+                  {' '}
+                  <Field>
+                    <FieldLabel htmlFor='image-studio-aspect-ratio'>
+                      {t('Aspect ratio')}
+                    </FieldLabel>
+                    <Select
+                      items={[
+                        { value: 'default', label: t('Automatic') },
+                        ...aspectRatioOptions.map((ratio) => ({
+                          value: ratio,
+                          label: ratio,
+                        })),
+                      ]}
+                      value={selectedAspectRatio}
+                      onValueChange={(value) => {
+                        if (value === null) return
+                        if (value === 'default') {
+                          form.setValue('size', 'default', {
+                            shouldDirty: true,
+                          })
+                          return
+                        }
+                        selectSizePreset(
+                          compatibleSizePresets.filter(
+                            (preset) => preset.aspect_ratio === value
+                          )
+                        )
+                      }}
+                    >
+                      <SelectTrigger
+                        id='image-studio-aspect-ratio'
+                        className='w-full'
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          <SelectItem value='default'>
+                            {t('Automatic')}
+                          </SelectItem>
+                          {aspectRatioOptions.map((ratio) => (
+                            <SelectItem key={ratio} value={ratio}>
+                              {ratio}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor='image-studio-resolution'>
+                      {t('Resolution')}
+                    </FieldLabel>
+                    <Select
+                      items={[
+                        { value: 'default', label: t('Automatic') },
+                        ...tierOptions,
+                      ]}
+                      value={selectedTier}
+                      onValueChange={(value) => {
+                        if (value === null) return
+                        if (value === 'default') {
+                          form.setValue('size', 'default', {
+                            shouldDirty: true,
+                          })
+                          return
+                        }
+                        const next = compatibleSizePresets.find(
+                          (preset) =>
+                            preset.tier === value &&
+                            (selectedAspectRatio === 'default' ||
+                              preset.aspect_ratio === selectedAspectRatio)
+                        )
+                        form.setValue(
+                          'size',
+                          next ? imageStudioSizeValue(next) : 'default',
+                          { shouldDirty: true, shouldValidate: true }
+                        )
+                      }}
+                    >
+                      <SelectTrigger
+                        id='image-studio-resolution'
+                        className='w-full'
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          <SelectItem value='default'>
+                            {t('Automatic')}
+                          </SelectItem>
+                          {tierOptions.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </>
+              )}
               <Field>
                 <FieldLabel htmlFor='image-studio-quality'>
                   {t('Quality')}
@@ -710,7 +812,7 @@ export function StudioForm(props: StudioFormProps) {
               data-icon='inline-start'
             />
           )}
-          {submitLabel}
+          {gif ? t('Create GIF') : submitLabel}
         </Button>
       </CardFooter>
     </Card>

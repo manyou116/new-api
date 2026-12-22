@@ -35,6 +35,7 @@ import { formatNumber, formatQuota } from '@/lib/format'
 import { useStatus } from '@/lib/status'
 import { toIntlLocale } from '@/i18n/languages'
 import {
+  studioAnimation,
   isRunning,
   safeImageURL,
   selectedVisibleTasks,
@@ -711,6 +712,15 @@ function GalleryWorkspace(props: GalleryProps) {
                 <TaskTiming task={preview} detailed />
                 <dt>{t('Image size')}</dt>
                 <dd>{previewContent.request.size || t('Model default')}</dd>
+                {previewContent.request.output_format === 'gif' && (
+                  <>
+                    <dt>GIF</dt>
+                    <dd>
+                      {formatNumber(previewContent.request.frame_count ?? 9, locale)} ×{' '}
+                      {formatNumber(previewContent.request.frame_duration_ms ?? 200, locale)} ms
+                    </dd>
+                  </>
+                )}
                 <dt>{t('Quality')}</dt>
                 <dd>{previewContent.request.quality || t('Model default')}</dd>
                 <dt>{t('Images in batch')}</dt>
@@ -739,6 +749,7 @@ function GalleryWorkspace(props: GalleryProps) {
                   variant="secondary"
                   onClick={() => {
                     props.onReuse?.({
+                      ...studioAnimation(previewContent.request),
                       group: preview.group,
                       model: previewContent.request.model || '',
                       prompt: previewContent.request.prompt || '',
@@ -760,6 +771,7 @@ function GalleryWorkspace(props: GalleryProps) {
                     if (
                       !session.user ||
                       !saveStudioDraft(session.user.id, {
+                        ...studioAnimation(previewContent.request),
                         group: preview.group,
                         model: previewContent.request.model || '',
                         prompt: previewContent.request.prompt || '',

@@ -139,6 +139,8 @@ func imageStudioAssetExtension(mimeType string) (string, bool) {
 		return "png", true
 	case "image/jpeg":
 		return "jpg", true
+	case "image/gif":
+		return "gif", true
 	case "image/webp":
 		return "webp", true
 	default:

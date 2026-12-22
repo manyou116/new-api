@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Create GIF": "GIF を生成",
+    "{{seconds}} s per loop": "1 周 {{seconds}} 秒",
+    "Frame duration": "フレーム間隔",
+    "Frames": "フレーム数",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

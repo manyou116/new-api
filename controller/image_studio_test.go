@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	"image/color/palette"
+	"image/gif"
 	"image/png"
 	"io"
 	"mime/multipart"
@@ -23,6 +25,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
@@ -860,4 +863,64 @@ func publishReadyImageStudioTestAsset(t *testing.T, userID int, taskID string, d
 	require.NoError(t, err)
 	require.True(t, exists)
 	return asset, record
+}
+
+func TestImageStudioGIFRequest(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+	for _, tc := range []struct {
+		fields string
+		want   imageStudioAnimation
+	}{
+		{`"output_format":"gif"`, imageStudioAnimation{"gif", 9, 200}},
+		{`"output_format":"gif","frame_count":16,"frame_duration_ms":20`, imageStudioAnimation{"gif", 16, 20}},
+		{`"output_format":"gif","frame_count":1`, imageStudioAnimation{}},
+		{`"output_format":"gif","frame_count":17`, imageStudioAnimation{}},
+		{`"output_format":"gif","frame_duration_ms":2001`, imageStudioAnimation{}},
+		{`"output_format":"gif","frame_count":2.5`, imageStudioAnimation{}},
+		{`"output_format":"gif","partial_images":0`, imageStudioAnimation{}},
+		{`"output_format":"gif","stream":true`, imageStudioAnimation{}},
+		{`"output_format":"gif","output_compression":0`, imageStudioAnimation{}},
+		{`"frame_count":9`, imageStudioAnimation{}},
+	} {
+		var req kitdto.ImageRequest
+		require.NoError(t, common.UnmarshalJsonStr(`{"model":"gpt-image-2.6-sunburst",`+tc.fields+"}", &req))
+		got, err := parseStudioAnimation(c, &req)
+		if tc.want.OutputFormat == "" {
+			assert.Error(t, err, tc.fields)
+			continue
+		}
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, got)
+	}
+	c.Request.MultipartForm = &multipart.Form{}
+	c.Request.PostForm = url.Values{"output_format": {"gif"}, "frame_count": {"2"}, "frame_duration_ms": {"2000"}}
+	got, err := parseStudioAnimation(c, &kitdto.ImageRequest{Model: "gpt-image-2.6-flare"})
+	require.NoError(t, err)
+	assert.Equal(t, imageStudioAnimation{"gif", 2, 2000}, got)
+	_, err = parseStudioAnimation(c, &kitdto.ImageRequest{Model: "gpt-image-1"})
+	assert.Error(t, err)
+}
+
+func TestImageStudioAnimatedGIFDownload(t *testing.T) {
+	setupImageStudioAssetDB(t)
+	t.Setenv("IMAGE_STUDIO_STORAGE_PATH", t.TempDir())
+	first := image.NewPaletted(image.Rect(0, 0, 4, 4), palette.WebSafe)
+	last := image.NewPaletted(first.Rect, first.Palette)
+	last.SetColorIndex(0, 0, 1)
+	var data bytes.Buffer
+	require.NoError(t, gif.EncodeAll(&data, &gif.GIF{Image: []*image.Paletted{first, last}, Delay: []int{20, 20}}))
+	_, asset := publishReadyImageStudioTestAsset(t, 42, "task_animation", data.Bytes())
+	_, download := service.ImageStudioAssetURL(asset.ID, time.Now())
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, download, nil)
+	parts := strings.Split(strings.Trim(c.Request.URL.Path, "/"), "/")
+	require.Len(t, parts, 7)
+	c.Params = gin.Params{{Key: "asset_id", Value: parts[3]}, {Key: "expires", Value: parts[4]}, {Key: "signature", Value: parts[5]}}
+	GetPublicImageStudioAsset(c)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "image/gif", rec.Header().Get("Content-Type"))
+	assert.Contains(t, rec.Header().Get("Content-Disposition"), ".gif")
+	assert.Equal(t, data.Bytes(), rec.Body.Bytes())
 }

@@ -81,6 +81,36 @@ describe('studio contracts', () => {
     expect((options.body as FormData).getAll('image')).toHaveLength(1)
     expect(new Headers(options.headers).has('Content-Type')).toBe(false)
   })
+  it('keeps GIF timing across drafts and sends it with reference edits only on compatible models', async () => {
+    const gif = {
+      ...payload,
+      model: 'gpt-image-2.6-sunburst',
+      count: 1,
+      size: 'auto',
+      output_format: 'gif' as const,
+      frame_count: 12,
+      frame_duration_ms: 80,
+    }
+    saveStudioDraft(71, { ...gif, needsReferences: true })
+    expect(readStudioDraft(71)).toMatchObject(gif)
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ success: true, data: { batch_id: 'gif', tasks: [], total_count: 1 } }),
+      )
+    vi.stubGlobal('fetch', fetch)
+    await submitStudioRequest(
+      gif,
+      [new File(['image'], 'reference.png', { type: 'image/png' })],
+      1000,
+    )
+    const body = fetch.mock.calls[0][1].body as FormData
+    expect(body.get('output_format')).toBe('gif')
+    expect(body.get('frame_count')).toBe('12')
+    expect(body.get('frame_duration_ms')).toBe('80')
+    saveStudioDraft(71, { ...gif, model: 'gpt-image-1', needsReferences: false })
+    expect(readStudioDraft(71)).not.toHaveProperty('output_format')
+  })
   it('limits selection actions to visible terminal tasks', () => {
     const tasks = [
       { task_id: 'done', status: 'SUCCESS' },

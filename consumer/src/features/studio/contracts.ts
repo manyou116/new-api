@@ -23,7 +23,26 @@ export type StudioConfig = {
   max_batch_size: number
   download_all_enabled: boolean
 }
+export function supportsStudioGIF(model: string) {
+  return /^gpt-image-2\.6-(sunburst|flare)(-\d{4}-\d{2}-\d{2})?$/.test(model)
+}
+
+export function studioAnimation(request?: Partial<StudioRequest> | null) {
+  if (request?.output_format !== 'gif' || !supportsStudioGIF(request.model || '')) return {}
+  const frames = request.frame_count ?? 9
+  const ms = request.frame_duration_ms ?? 200
+  return {
+    output_format: 'gif' as const,
+    frame_count: Number.isInteger(frames) && frames >= 2 && frames <= 16 ? frames : 9,
+    frame_duration_ms:
+      Number.isInteger(ms) && ms >= 20 && ms <= 2000 ? Math.round(ms / 10) * 10 : 200,
+  }
+}
+
 export type StudioRequest = {
+  output_format?: 'gif'
+  frame_count?: number
+  frame_duration_ms?: number
   group: string
   model: string
   prompt: string

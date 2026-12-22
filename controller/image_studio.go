@@ -40,6 +40,7 @@ type imageStudioTaskPayload struct {
 }
 
 type imageStudioRequestMeta struct {
+	imageStudioAnimation
 	Model      string `json:"model,omitempty"`
 	Prompt     string `json:"prompt,omitempty"`
 	Size       string `json:"size,omitempty"`
@@ -125,6 +126,10 @@ func EstimateImageStudioCost(c *gin.Context) {
 		return
 	}
 
+	if _, err := parseStudioAnimation(c, imageRequest); err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	bodyStorage, err := common.GetBodyStorage(c)
 	if err != nil {
 		common.ApiError(c, err)
@@ -184,6 +189,11 @@ func CreateImageStudioTask(c *gin.Context) {
 	imageRequest, ok := request.(*dto.ImageRequest)
 	if !ok {
 		common.ApiErrorMsg(c, "invalid image request")
+		return
+	}
+	animation, err := parseStudioAnimation(c, imageRequest)
+	if err != nil {
+		common.ApiError(c, err)
 		return
 	}
 	if imageRequest.Stream != nil && *imageRequest.Stream {
@@ -306,17 +316,18 @@ func CreateImageStudioTask(c *gin.Context) {
 		task.PrivateData.NodeName = common.NodeName
 		task.PrivateData.TokenId = 0
 		task.SetData(imageStudioTaskPayload{Request: imageStudioRequestMeta{
-			Model:      imageRequest.Model,
-			Prompt:     imageRequest.Prompt,
-			Size:       imageRequest.Size,
-			Quality:    imageRequest.Quality,
-			N:          1,
-			Mode:       requestMode,
-			Group:      relayInfo.UsingGroup,
-			RequestID:  childRequestID,
-			BatchID:    batchID,
-			BatchIndex: index + 1,
-			BatchSize:  int(imageCount),
+			imageStudioAnimation: animation,
+			Model:                imageRequest.Model,
+			Prompt:               imageRequest.Prompt,
+			Size:                 imageRequest.Size,
+			Quality:              imageRequest.Quality,
+			N:                    1,
+			Mode:                 requestMode,
+			Group:                relayInfo.UsingGroup,
+			RequestID:            childRequestID,
+			BatchID:              batchID,
+			BatchIndex:           index + 1,
+			BatchSize:            int(imageCount),
 		}})
 
 		task.PrivateData.StudioBodyKey = sharedBodyKey

@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Create GIF": "Créer un GIF",
+    "{{seconds}} s per loop": "{{seconds}} s par boucle",
+    "Frame duration": "Durée par image",
+    "Frames": "Images par boucle",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

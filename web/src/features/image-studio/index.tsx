@@ -107,7 +107,16 @@ function valuesFromTask(
     group: task.request.group || task.group,
     model: task.request.model || '',
     prompt: task.request.prompt || '',
-    size: task.request.size || 'default',
+    size:
+      task.request.size === 'auto' ? 'default' : task.request.size || 'default',
+    animation:
+      task.request.output_format === 'gif'
+        ? {
+            output_format: 'gif',
+            frame_count: task.request.frame_count ?? 9,
+            frame_duration_ms: task.request.frame_duration_ms ?? 200,
+          }
+        : undefined,
     quality: task.request.quality || 'default',
     count: task.request.batch_size || task.request.n || 1,
   }
@@ -331,24 +340,23 @@ export function ImageStudio() {
       values: ImageStudioFormValues
       images: File[]
     }) => {
+      const payload = {
+        group: values.group,
+        model: values.model,
+        prompt: values.prompt,
+        count: values.count,
+        size: values.size === 'default' ? '' : values.size,
+        quality: values.quality === 'default' ? '' : values.quality,
+        ...values.animation,
+      }
       if (imageStudioModeForFiles(images) === 'generation') {
-        return submitGeneration({
-          group: values.group,
-          model: values.model,
-          prompt: values.prompt,
-          count: values.count,
-          size: values.size === 'default' ? '' : values.size,
-          quality: values.quality === 'default' ? '' : values.quality,
-        })
+        return submitGeneration(payload)
       }
 
       const formData = new FormData()
-      formData.set('group', values.group)
-      formData.set('model', values.model)
-      formData.set('prompt', values.prompt)
-      formData.set('count', String(values.count))
-      if (values.size !== 'default') formData.set('size', values.size)
-      if (values.quality !== 'default') formData.set('quality', values.quality)
+      for (const [key, value] of Object.entries(payload)) {
+        if (value !== '') formData.set(key, String(value))
+      }
       images.forEach((image) => formData.append('image', image))
       return submitEdit(formData)
     },

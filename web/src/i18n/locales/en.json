@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Create GIF": "Create GIF",
+    "{{seconds}} s per loop": "{{seconds}} s per loop",
+    "Frame duration": "Frame duration",
+    "Frames": "Frames",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

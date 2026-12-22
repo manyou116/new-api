@@ -6,10 +6,12 @@ import (
 	"io"
 	"mime/multipart"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/gin-gonic/gin"
@@ -177,4 +179,64 @@ func buildImageStudioMultipartBody(form *multipart.Form) ([]byte, string, error)
 		return nil, "", err
 	}
 	return buffer.Bytes(), writer.FormDataContentType(), nil
+}
+
+type imageStudioAnimation struct {
+	OutputFormat    string `json:"output_format,omitempty"`
+	FrameCount      int    `json:"frame_count,omitempty"`
+	FrameDurationMS int    `json:"frame_duration_ms,omitempty"`
+}
+
+var studioGIFModel = regexp.MustCompile(`^gpt-image-2\.6-(sunburst|flare)(-\d{4}-\d{2}-\d{2})?$`)
+
+// Edit requests carry animation fields in the multipart form, not the image DTO.
+func parseStudioAnimation(c *gin.Context, req *dto.ImageRequest) (imageStudioAnimation, error) {
+	var empty imageStudioAnimation
+	var format string
+	count, duration := req.FrameCount, req.FrameDurationMs
+	form := c.Request.PostForm
+	if c.Request.MultipartForm != nil {
+		for _, key := range []string{"output_format", "frame_count", "frame_duration_ms"} {
+			if len(form[key]) > 1 {
+				return empty, fmt.Errorf("duplicate %s", key)
+			}
+		}
+		format = form.Get("output_format")
+		if form.Has("frame_count") {
+			count = []byte(form.Get("frame_count"))
+		}
+		if form.Has("frame_duration_ms") {
+			duration = []byte(form.Get("frame_duration_ms"))
+		}
+	} else if req.OutputFormat != nil && common.Unmarshal(req.OutputFormat, &format) != nil {
+		return empty, fmt.Errorf("invalid output_format")
+	}
+	if format != "gif" {
+		if count != nil || duration != nil {
+			return empty, fmt.Errorf("frame_count and frame_duration_ms require GIF output")
+		}
+		return empty, nil
+	}
+	if !studioGIFModel.MatchString(req.Model) {
+		return empty, fmt.Errorf("this model does not support GIF output")
+	}
+	if (req.Stream != nil && *req.Stream) || req.PartialImages != nil || req.OutputCompression != nil || form.Has("partial_images") || form.Has("output_compression") {
+		return empty, fmt.Errorf("GIF output does not support streaming, partial images or compression settings")
+	}
+	animation := imageStudioAnimation{OutputFormat: "gif", FrameCount: 9, FrameDurationMS: 200}
+	if count != nil {
+		n, err := strconv.Atoi(string(count))
+		if err != nil || n < 2 || n > 16 {
+			return empty, fmt.Errorf("frame_count must be an integer between 2 and 16")
+		}
+		animation.FrameCount = n
+	}
+	if duration != nil {
+		ms, err := strconv.Atoi(string(duration))
+		if err != nil || ms < 20 || ms > 2000 {
+			return empty, fmt.Errorf("frame_duration_ms must be an integer between 20 and 2000")
+		}
+		animation.FrameDurationMS = ms
+	}
+	return animation, nil
 }

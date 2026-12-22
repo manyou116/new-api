@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Create GIF": "Tạo GIF",
+    "{{seconds}} s per loop": "{{seconds}} giây mỗi vòng",
+    "Frame duration": "Thời gian mỗi khung",
+    "Frames": "Số khung",
+    "Still image": "Ảnh tĩnh",
     "{{completed}} of {{total}} finished": "Đã xong {{completed}}/{{total}}",
     "{{count}} {{unit}}": "{{count}} {{unit}}",
     "{{count}} creation": "{{count}} tác phẩm",

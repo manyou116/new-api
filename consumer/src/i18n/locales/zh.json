@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Create GIF": "生成 GIF",
+    "{{seconds}} s per loop": "每轮 {{seconds}} 秒",
+    "Frame duration": "每帧时长",
+    "Frames": "帧数",
+    "Still image": "静态图",
     "{{completed}} of {{total}} finished": "已完成 {{completed}} / {{total}}",
     "{{count}} {{unit}}": "{{count}} {{unit}}",
     "{{count}} creation": "{{count}} 件作品",

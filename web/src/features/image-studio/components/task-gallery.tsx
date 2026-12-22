@@ -341,6 +341,7 @@ export function TaskGallery(props: TaskGalleryProps) {
                 {result}
                 <div className='text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 text-xs'>
                   {request.size ? <span>{request.size}</span> : null}
+                  {request.output_format === 'gif' && <span>GIF</span>}
                   {request.quality ? <span>{request.quality}</span> : null}
                   {task.quota > 0 ? (
                     <span>{formatQuota(task.quota)}</span>
@@ -379,7 +380,11 @@ export function TaskGallery(props: TaskGalleryProps) {
                 <Button
                   variant='ghost'
                   size='icon-sm'
-                  disabled={!image?.url || props.isClearing}
+                  disabled={
+                    !image?.url ||
+                    image.mime_type === 'image/gif' ||
+                    props.isClearing
+                  }
                   aria-label={t('Use as reference image')}
                   title={t('Use as reference image')}
                   onClick={() => image && props.onUseAsReference(task, image)}
@@ -739,6 +744,7 @@ export function TaskGallery(props: TaskGalleryProps) {
             </Button>
             <Button
               variant='outline'
+              disabled={preview?.image.mime_type === 'image/gif'}
               onClick={() => {
                 if (!preview) return
                 props.onUseAsReference(preview.task, preview.image)

@@ -64,7 +64,7 @@ export function TaskCard(props: {
           />
         )}
         <div className="studio-task-badge">
-          <Badge>{label}</Badge>
+          <Badge>{image?.mime_type === 'image/gif' && available ? 'GIF' : label}</Badge>
           {content.images.length > 1 && (
             <Badge>{t('{{count}} images', { count: content.images.length })}</Badge>
           )}

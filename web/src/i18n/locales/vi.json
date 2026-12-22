@@ -1,5 +1,9 @@
 {
   "translation": {
+    "Create GIF": "Tạo GIF",
+    "{{seconds}} s per loop": "{{seconds}} giây mỗi vòng",
+    "Frame duration": "Thời gian mỗi khung",
+    "Frames": "Số khung",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

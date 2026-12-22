@@ -26,6 +26,8 @@ import type { ImageModelCatalogItem } from '../types'
 import {
   activeTaskElapsedSeconds,
   filterImageModels,
+  imageSource,
+  imageFileExtension,
   isImageStudioEditMode,
   selectImageStudioGroup,
   taskDurationSeconds,
@@ -139,4 +141,10 @@ describe('image studio task mode compatibility', () => {
     assert.equal(isImageStudioEditMode('t2i'), false)
     assert.equal(isImageStudioEditMode(undefined), false)
   })
+})
+
+test('GIF previews and filenames preserve the animation format', () => {
+  const image = { mime_type: 'image/gif', b64_json: 'R0lGODlh' }
+  assert.equal(imageFileExtension(image), 'gif')
+  assert.equal(imageSource(image), 'data:image/gif;base64,R0lGODlh')
 })

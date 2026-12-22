@@ -1,4 +1,4 @@
-import type { StudioRequest } from './contracts'
+import { studioAnimation, type StudioRequest } from './contracts'
 
 export type StudioDraft = StudioRequest & { needsReferences: boolean }
 
@@ -9,6 +9,7 @@ export function saveStudioDraft(userId: number, draft: StudioDraft): boolean {
       `factory:studio:${userId}:draft`,
       JSON.stringify({
         version: 1,
+        ...studioAnimation(draft),
         group: draft.group,
         model: draft.model,
         prompt: draft.prompt,
@@ -46,6 +47,7 @@ export function readStudioDraft(userId: number): StudioDraft | null {
     )
       return null
     return {
+      ...studioAnimation(draft),
       group: draft.group as string,
       model: draft.model as string,
       prompt: draft.prompt as string,

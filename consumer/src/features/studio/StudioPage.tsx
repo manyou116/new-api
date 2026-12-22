@@ -26,6 +26,8 @@ import { toIntlLocale } from '@/i18n/languages'
 import { submitStudioRequest } from './api'
 import { CreationsGallery } from './LibraryPage'
 import {
+  studioAnimation,
+  supportsStudioGIF,
   matchingSizePresets,
   type StudioTaskPage,
   type StudioConfig,
@@ -53,6 +55,11 @@ function StudioWorkspace(props: { userId: number }) {
   const [prompt, setPrompt] = useState(draft?.prompt || '')
   const [count, setCount] = useState(draft?.count || 1)
   const [size, setSize] = useState(draft?.size || '')
+  const [animation, setAnimation] = useState(() => studioAnimation(draft))
+  const gifSupported = supportsStudioGIF(model)
+  const gif = gifSupported && animation.output_format === 'gif'
+  const frames = animation.frame_count ?? 9
+  const frameMs = animation.frame_duration_ms ?? 200
   const [quality, setQuality] = useState(draft?.quality || '')
   const [needsReferences, setNeedsReferences] = useState(draft?.needsReferences || false)
   const [restored, setRestored] = useState(false)
@@ -108,9 +115,11 @@ function StudioWorkspace(props: { userId: number }) {
     queryFn: ({ signal }) => request<StudioConfig>('/pg/image-studio/config', { signal }),
   })
   const presets = matchingSizePresets(config.data, catalog.group, model)
-  const validSize = presets.some((preset) => `${preset.width}x${preset.height}` === size)
-    ? size
-    : ''
+  const validSize = gif
+    ? 'auto'
+    : presets.some((preset) => `${preset.width}x${preset.height}` === size)
+      ? size
+      : ''
   const qualityOptions = [
     ['', t('Model default')],
     ['low', t('Low')],
@@ -119,7 +128,8 @@ function StudioWorkspace(props: { userId: number }) {
     ['standard', t('Standard')],
     ['hd', t('HD')],
   ] as const
-  const selectedQuality = qualityOptions.find(([value]) => value === quality)?.[1]
+  const activeQuality = gif && ['standard', 'hd'].includes(quality) ? '' : quality
+  const selectedQuality = qualityOptions.find(([value]) => value === activeQuality)?.[1]
   const mode = files.length ? 'edit' : 'generation'
   const payload: StudioRequest = {
     group: catalog.group,
@@ -127,14 +137,15 @@ function StudioWorkspace(props: { userId: number }) {
     prompt,
     count,
     size: validSize,
-    quality,
+    quality: activeQuality,
+    ...(gif ? animation : {}),
   }
   useEffect(() => {
     if (!restored || !model || pendingReuse) return
     setStorageFailed(
       !saveStudioDraft(props.userId, {
         ...payload,
-        size,
+        size: gif ? '' : size,
         needsReferences: needsReferences || files.length > 0,
       }),
     )
@@ -146,6 +157,7 @@ function StudioWorkspace(props: { userId: number }) {
     count,
     size,
     quality,
+    animation,
     catalog.group,
     needsReferences,
     files.length,
@@ -441,8 +453,72 @@ function StudioWorkspace(props: { userId: number }) {
                 {t('Image creation is currently unavailable.')}
               </p>
             )}
+            {gifSupported && (
+              <div className="studio-animation">
+                <div className="studio-quality-options">
+                  <Button variant="secondary" aria-pressed={!gif} onClick={() => setAnimation({})}>
+                    {t('Still image')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    aria-pressed={gif}
+                    onClick={() => {
+                      if (!gif) setAnimation(studioAnimation({ model, output_format: 'gif' }))
+                    }}
+                  >
+                    GIF
+                  </Button>
+                </div>
+                {gif && (
+                  <>
+                    <label>
+                      {t('Frames')} <strong>{formatNumber(frames, locale)}</strong>
+                      <input
+                        type="range"
+                        aria-label={t('Frames')}
+                        min={2}
+                        max={16}
+                        value={frames}
+                        onChange={(e) =>
+                          setAnimation({ ...animation, frame_count: e.currentTarget.valueAsNumber })
+                        }
+                      />
+                    </label>
+                    <label>
+                      {t('Frame duration')} <strong>{formatNumber(frameMs, locale)} ms</strong>
+                      <input
+                        type="range"
+                        aria-label={t('Frame duration')}
+                        min={20}
+                        max={2000}
+                        step={10}
+                        value={frameMs}
+                        onChange={(e) =>
+                          setAnimation({
+                            ...animation,
+                            frame_duration_ms: e.currentTarget.valueAsNumber,
+                          })
+                        }
+                      />
+                    </label>
+                    <output>
+                      {t('{{seconds}} s per loop', {
+                        seconds: formatNumber((frames * frameMs) / 1000, locale),
+                      })}
+                    </output>
+                  </>
+                )}
+              </div>
+            )}
             <section className="studio-settings" aria-label={t('Creation settings')}>
-              <ServicePicker kind="image" model={model} onModelChange={setModel} />
+              <ServicePicker
+                kind="image"
+                model={model}
+                onModelChange={(next) => {
+                  if (!supportsStudioGIF(next)) setAnimation({})
+                  setModel(next)
+                }}
+              />
               <Button
                 variant="secondary"
                 className="studio-settings-toggle"
@@ -454,8 +530,8 @@ function StudioWorkspace(props: { userId: number }) {
               >
                 <SlidersHorizontal size={15} aria-hidden />
                 <span id={settingsSummaryID}>
-                  {size || t('Model default')}
-                  {quality && selectedQuality ? ' · ' + selectedQuality : ''} ·{' '}
+                  {gif ? t('Model default') : size || t('Model default')}
+                  {activeQuality && selectedQuality ? ' · ' + selectedQuality : ''} ·{' '}
                   <span>
                     {t(count === 1 ? '{{count}} image' : '{{count}} images', {
                       count:
@@ -465,21 +541,23 @@ function StudioWorkspace(props: { userId: number }) {
                 </span>
               </Button>
               <div className="studio-advanced" hidden={!settingsOpen} id={settingsID}>
-                <div className="studio-options-row">
-                  <Field label={t('Image size')}>
-                    <Select
-                      value={validSize}
-                      onValueChange={setSize}
-                      options={[
-                        { value: '', label: t('Model default') },
-                        ...presets.map((preset) => ({
-                          value: `${preset.width}x${preset.height}`,
-                          label: `${preset.aspect_ratio} · ${preset.tier_label}${preset.experimental ? ` · ${t('Experimental')}` : ''}`,
-                        })),
-                      ]}
-                    />
-                  </Field>
-                </div>
+                {!gif && (
+                  <div className="studio-options-row">
+                    <Field label={t('Image size')}>
+                      <Select
+                        value={validSize}
+                        onValueChange={setSize}
+                        options={[
+                          { value: '', label: t('Model default') },
+                          ...presets.map((preset) => ({
+                            value: `${preset.width}x${preset.height}`,
+                            label: `${preset.aspect_ratio} · ${preset.tier_label}${preset.experimental ? ` · ${t('Experimental')}` : ''}`,
+                          })),
+                        ]}
+                      />
+                    </Field>
+                  </div>
+                )}
                 <fieldset className="studio-count">
                   <legend>{t('Images')}</legend>
                   <div className="studio-count-presets">
@@ -515,16 +593,18 @@ function StudioWorkspace(props: { userId: number }) {
                 <fieldset className="studio-quality">
                   <legend>{t('Quality')}</legend>
                   <div className="studio-quality-options">
-                    {qualityOptions.map(([value, label]) => (
-                      <Button
-                        key={value}
-                        variant="secondary"
-                        aria-pressed={quality === value}
-                        onClick={() => setQuality(value)}
-                      >
-                        {label}
-                      </Button>
-                    ))}
+                    {qualityOptions
+                      .filter(([value]) => !gif || !['standard', 'hd'].includes(value))
+                      .map(([value, label]) => (
+                        <Button
+                          key={value}
+                          variant="secondary"
+                          aria-pressed={activeQuality === value}
+                          onClick={() => setQuality(value)}
+                        >
+                          {label}
+                        </Button>
+                      ))}
                   </div>
                 </fieldset>
               </div>
@@ -540,7 +620,11 @@ function StudioWorkspace(props: { userId: number }) {
                   </div>
                   <Button type="submit" busy={submit.isPending} disabled={!canCreate}>
                     <Sparkles size={17} />
-                    {files.length ? t('Create with references') : t('Create images')}
+                    {gif
+                      ? t('Create GIF')
+                      : files.length
+                        ? t('Create with references')
+                        : t('Create images')}
                   </Button>
                 </div>
                 <div className="studio-submit-context">
@@ -610,7 +694,8 @@ function StudioWorkspace(props: { userId: number }) {
               if (catalog.groups.some((item) => item.id === request.group))
                 catalog.setGroup(request.group)
               setPrompt(request.prompt)
-              setSize(request.size)
+              setAnimation(studioAnimation(request))
+              setSize(request.size === 'auto' ? '' : request.size)
               setQuality(request.quality)
               setCount(request.count)
               setPendingReuse(request)

@@ -30,9 +30,10 @@ import type {
   ImageStudioTask,
   ImageStudioTaskFilter,
   ImageStudioTaskPage,
+  StudioAnimation,
 } from './types'
 
-type ImageGenerationPayload = {
+type ImageGenerationPayload = Partial<StudioAnimation> & {
   group: string
   model: string
   prompt: string

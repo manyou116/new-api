@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Create GIF": "GIF を生成",
+    "{{seconds}} s per loop": "1 周 {{seconds}} 秒",
+    "Frame duration": "フレーム間隔",
+    "Frames": "フレーム数",
+    "Still image": "静止画",
     "{{completed}} of {{total}} finished": "{{total}} 件中 {{completed}} 件完了",
     "{{count}} {{unit}}": "{{count}} {{unit}}",
     "{{count}} creation": "{{count}} 件の作品",

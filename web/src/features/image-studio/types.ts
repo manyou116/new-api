@@ -34,7 +34,13 @@ export type ImageStudioTask = {
   data?: unknown
 }
 
-export type ImageStudioTaskRequest = {
+export type StudioAnimation = {
+  output_format: 'gif'
+  frame_count: number
+  frame_duration_ms: number
+}
+
+export type ImageStudioTaskRequest = Partial<StudioAnimation> & {
   group?: string
   model?: string
   prompt?: string
@@ -58,6 +64,7 @@ export type ImageStudioImage = {
 }
 
 export type ImageStudioFormValues = {
+  animation?: StudioAnimation
   group: string
   model: string
   prompt: string

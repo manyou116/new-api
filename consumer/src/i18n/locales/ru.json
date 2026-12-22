@@ -1,5 +1,10 @@
 {
   "translation": {
+    "Create GIF": "Создать GIF",
+    "{{seconds}} s per loop": "Цикл: {{seconds}} с",
+    "Frame duration": "Время кадра",
+    "Frames": "Кадры",
+    "Still image": "Статика",
     "{{completed}} of {{total}} finished": "Готово: {{completed}} из {{total}}",
     "{{count}} {{unit}}": "{{count}} {{unit}}",
     "{{count}} creation": "Работы: {{count}}",
