@@ -456,6 +456,8 @@ export function ConfirmDialog(props: {
   )
 }
 export function CopyButton(props: {
+  variant?: 'primary' | 'secondary' | 'ghost'
+  onCopied?: () => void
   value: string
   label?: string
   iconOnly?: boolean
@@ -475,12 +477,13 @@ export function CopyButton(props: {
   }, [result])
   const button = (
     <Button
-      variant="ghost"
+      variant={props.variant || 'ghost'}
       className={props.className}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(props.value)
           setResult({ value: props.value, ok: true })
+          props.onCopied?.()
         } catch {
           setResult({ value: props.value, ok: false })
         }

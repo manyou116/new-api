@@ -362,6 +362,8 @@ func migrateDB() error {
 		&TopUp{},
 		&QuotaData{},
 		&Task{},
+		&Skill{},
+		&SkillVersion{},
 		&ImageStudioBatch{},
 		&ImageStudioBatchItem{},
 		&ImageStudioAsset{},
@@ -388,6 +390,9 @@ func migrateDB() error {
 		&UserAccessToken{},
 	)
 	if err != nil {
+		return err
+	}
+	if err := SeedImageSkill(); err != nil {
 		return err
 	}
 	if err := InitializeUserAuthVersions(); err != nil {

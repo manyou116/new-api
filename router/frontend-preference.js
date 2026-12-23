@@ -20,7 +20,7 @@
       pathname !== "/reset" &&
       (Object.prototype.hasOwnProperty.call(config.consumerPages, pathname) ||
         Object.prototype.hasOwnProperty.call(config.consumerAliases, pathname) ||
-        pathname.indexOf("/pricing/") === 0)
+        pathname.indexOf("/skills/") === 0 || pathname.indexOf("/pricing/") === 0)
     );
   }
 

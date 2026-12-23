@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { SkillManager } from '@/features/skills/SkillManager'
 import type { ContentSettings } from '../types'
 import { createSectionRegistry } from '../utils/section-registry'
 import { AnnouncementsSection } from './announcements-section'
@@ -52,6 +53,11 @@ const CONTENT_SECTIONS = [
         }}
       />
     ),
+  },
+  {
+    id: 'skills',
+    titleKey: 'Manage skills',
+    build: () => <SkillManager />,
   },
   {
     id: 'announcements',

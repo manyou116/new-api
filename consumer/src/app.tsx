@@ -185,10 +185,35 @@ const publicShell = createRoute({
   beforeLoad: requirePricingAccess,
 })
 const ExplorePage = lazy(() => import('@/features/explore/ExplorePage'))
+const SkillsPage = lazy(() => import('@/features/skills/SkillsPage'))
 const explore = createRoute({
   getParentRoute: () => publicShell,
   path: '/explore',
   component: ExplorePage,
+})
+function SkillLayout() {
+  const session = useSession()
+  if (session.status === 'authenticated') return <Workspace />
+  return (
+    <PublicLayout>
+      <Outlet />
+    </PublicLayout>
+  )
+}
+const skillRoutes = createRoute({
+  getParentRoute: () => root,
+  id: 'market',
+  component: SkillLayout,
+})
+const publicSkills = createRoute({
+  getParentRoute: () => skillRoutes,
+  path: '/skills',
+  component: SkillsPage,
+})
+const skillDetail = createRoute({
+  getParentRoute: () => skillRoutes,
+  path: '/skills/$slug',
+  component: SkillsPage,
 })
 const protectedRoute = createRoute({
   getParentRoute: () => root,
@@ -315,6 +340,7 @@ const routeTree = root.addChildren([
   legacyReset,
   oauthCallback,
   publicShell.addChildren([explore]),
+  skillRoutes.addChildren([publicSkills, skillDetail]),
   protectedRoute.addChildren([
     shell.addChildren([
       modelPricing,

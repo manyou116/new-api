@@ -14,6 +14,7 @@ const publicLinks = [
   { to: '/explore', label: 'Models and pricing' },
   { to: '/chat', label: 'AI chat' },
   { to: '/studio', label: 'Image studio' },
+  { to: '/skills', label: 'Skill marketplace' },
 ] as const
 
 export function PublicHeader() {

@@ -34,6 +34,7 @@ const creativeNav = [
   { to: '/model-pricing', label: 'Models and pricing', icon: Boxes },
   { to: '/chat', label: 'Chat', icon: MessageCircle },
   { to: '/studio', label: 'Image studio', icon: ImagePlus },
+  { to: '/skills', label: 'Skill marketplace', icon: Sparkles },
 ] as const
 const accountNav = [
   { to: '/keys', label: 'API keys', icon: KeyRound },

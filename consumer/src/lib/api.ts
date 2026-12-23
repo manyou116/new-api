@@ -31,7 +31,7 @@ export class ApiError extends Error {
 }
 
 const anonymousEndpoints =
-  /^(?:\/api\/(?:status|notice|about|user-agreement|privacy-policy|verification|reset_password)(?:\?|$)|\/api\/user\/(?:login(?:\/.*)?|register|reset|passkey\/login\/.*)(?:\?|$))/
+  /^(?:\/api\/(?:skills(?:\/[a-z0-9-]+)?|status|notice|about|user-agreement|privacy-policy|verification|reset_password)(?:\?|$)|\/api\/user\/(?:login(?:\/.*)?|register|reset|passkey\/login\/.*)(?:\?|$))/
 let refreshPromise: Promise<boolean> | null = null
 
 function localPath(path: string) {

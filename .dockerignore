@@ -41,3 +41,4 @@ docs
 *.db-wal
 .DS_Store
 !THIRD-PARTY-LICENSES.md
+!pkg/skillpack/codex-image-studio/SKILL.md

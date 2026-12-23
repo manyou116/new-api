@@ -24,7 +24,7 @@ var frontendPreferenceScript []byte
 
 var consumerPages = map[string]bool{
 	"/": true, "/login": true, "/register": true, "/reset": true,
-	"/explore": true, "/chat": true, "/studio": true, "/library": true,
+	"/explore": true, "/chat": true, "/studio": true, "/library": true, "/skills": true,
 	"/keys": true, "/usage": true, "/wallet": true, "/plans": true,
 	"/orders": true, "/account": true, "/image-studio": true,
 	"/profile": true, "/model-pricing": true,
@@ -44,7 +44,15 @@ var consumerAliases = map[string]string{
 	"/sign-in": "/login", "/sign-up": "/register", "/forgot-password": "/reset",
 }
 
+func skillPage(p string) bool {
+	slug, ok := strings.CutPrefix(p, "/skills/")
+	return p == "/skills" || (ok && slug != "" && !strings.ContainsAny(slug, "/."))
+}
+
 func consumerRoute(p string) string {
+	if skillPage(p) {
+		return p
+	}
 	if target := consumerAliases[p]; target != "" {
 		return target
 	}
@@ -79,7 +87,7 @@ func consumerLocation(source *url.URL) string {
 }
 
 func consumerPage(p string) bool {
-	return consumerPages[p] || (strings.HasPrefix(p, "/oauth/") && len(strings.Split(strings.Trim(p, "/"), "/")) == 2)
+	return skillPage(p) || consumerPages[p] || (strings.HasPrefix(p, "/oauth/") && len(strings.Split(strings.Trim(p, "/"), "/")) == 2)
 }
 
 func legacyPage(p string) bool {
@@ -337,7 +345,7 @@ func serveConsumerFrontend(legacyIndex []byte) gin.HandlerFunc {
 		}
 		// New visits and historical user preferences now open the consumer UI.
 		// Only a fresh explicit legacy selection retains the original console.
-		useConsumer := enabled && preference != "legacy-v2" && target != ""
+		useConsumer := enabled && (preference != "legacy-v2" || skillPage(p)) && target != ""
 		var consumerIndex []byte
 		if useConsumer && os.Getenv("CONSUMER_FRONTEND_DIR") != "" {
 			consumerIndex, _ = os.ReadFile(filepath.Join(os.Getenv("CONSUMER_FRONTEND_DIR"), "index.html"))
@@ -347,6 +355,11 @@ func serveConsumerFrontend(legacyIndex []byte) gin.HandlerFunc {
 			c.Header("Cache-Control", "no-store")
 			c.Writer.Header().Add("Vary", "Cookie")
 			c.Redirect(http.StatusTemporaryRedirect, target)
+			c.Abort()
+			return
+		}
+		if (!useConsumer || !available) && skillPage(p) {
+			c.Redirect(http.StatusTemporaryRedirect, "/pricing")
 			c.Abort()
 			return
 		}

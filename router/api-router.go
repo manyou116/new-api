@@ -29,6 +29,7 @@ func SetApiRouter(router *gin.Engine) {
 			"/api/task/image-studio/download",
 		}),
 		gzip.WithExcludedPathsRegexs([]string{
+			`^/api/skills/[^/]+/releases/[^/]+/download$`,
 			`^/api/image-studio/batches/[^/]+/download$`,
 		}),
 	))
@@ -39,6 +40,15 @@ func SetApiRouter(router *gin.Engine) {
 	{
 		apiRouter.GET("/setup", controller.GetSetup)
 		apiRouter.POST("/setup", anonymousRequestBodyLimit, controller.PostSetup)
+		skills := apiRouter.Group("/skills", middleware.DisableCache())
+		skills.GET("", controller.ListSkills)
+		skills.GET("/art/firefly.gif", controller.SkillArtwork)
+		skills.GET("/:slug", controller.GetSkill)
+		skills.GET("/:slug/releases/:version/:resource", middleware.DownloadRateLimit(), controller.SkillResource)
+		adminSkills := apiRouter.Group("/admin/skills", middleware.RootAuth(), middleware.DisableCache())
+		adminSkills.GET("", controller.AdminListSkills)
+		adminSkills.GET("/:slug", controller.AdminSkill)
+		adminSkills.POST("/:slug/:action", controller.ChangeSkill)
 		apiRouter.GET("/status", controller.GetStatus)
 		apiRouter.GET("/uptime/status", controller.GetUptimeKumaStatus)
 		apiRouter.GET("/models", middleware.UserAuth(), controller.DashboardListModels)
