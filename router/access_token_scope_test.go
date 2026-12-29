@@ -25,6 +25,10 @@ import (
 // authentication, so a personal access token has no rule to satisfy there.
 var accessTokenExemptRoutes = []string{
 	// Anonymous pages and setup.
+	"GET /api/skills",
+	"GET /api/skills/art/firefly.gif",
+	"GET /api/skills/:slug",
+	"GET /api/skills/:slug/releases/:version/:resource",
 	"GET /api/setup",
 	"POST /api/setup",
 	"GET /api/status",
@@ -157,6 +161,37 @@ func TestAccessTokenRouteRulesCoverEveryDashboardRoute(t *testing.T) {
 		require.True(t, ok, key)
 		assert.Equal(t, "scope", rule.Kind(), key)
 		assert.Equal(t, service.AccessTokenScopeOf(permission), rule.Scope(), key)
+	}
+}
+
+func TestSkillManagementRequiresRootSession(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}))
+	engine := gin.New()
+	SetApiRouter(engine)
+	user := model.User{Username: "skill-root", AffCode: "skills", Role: common.RoleRootUser, Group: "default", Status: common.UserStatusEnabled}
+	require.NoError(t, model.DB.Create(&user).Error)
+	suffix, err := common.GenerateRandomCharsKey(43)
+	require.NoError(t, err)
+	raw := model.AccessTokenPrefix + suffix
+	token := model.UserAccessToken{Name: "skill-test", TokenHash: model.AccessTokenFingerprint(raw), TokenHint: model.AccessTokenHint(raw)}
+	require.NoError(t, token.SetScopes([]string{"option:read", "option:write"}))
+	require.NoError(t, model.CreateUserAccessToken(user.Id, &token, service.AccessTokenMaxPerUser))
+	for _, route := range []struct{ method, path string }{
+		{"GET", "/api/admin/skills"},
+		{"GET", "/api/admin/skills/codex-image-studio"},
+		{"POST", "/api/admin/skills/codex-image-studio/publish"},
+	} {
+		req := httptest.NewRequest(route.method, route.path, nil)
+		recorder := httptest.NewRecorder()
+		engine.ServeHTTP(recorder, req)
+		assert.Equal(t, http.StatusUnauthorized, recorder.Code, route.path)
+		req = httptest.NewRequest(route.method, route.path, nil)
+		req.Header.Set("Authorization", "Bearer "+raw)
+		recorder = httptest.NewRecorder()
+		engine.ServeHTTP(recorder, req)
+		assert.Equal(t, http.StatusForbidden, recorder.Code, route.path)
+		assert.Contains(t, recorder.Body.String(), "AUTH_SESSION_REQUIRED", route.path)
 	}
 }
 

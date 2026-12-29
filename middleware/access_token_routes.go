@@ -41,6 +41,11 @@ func accessTokenScopeRule(scope string) accessTokenRouteRule {
 // Casbin-guarded routes declare themselves through
 // DeclareAccessTokenPermissionRoute when they are registered.
 var accessTokenRouteRules = map[string]accessTokenRouteRule{
+	// Skill bundles contain executable files. Management requires a root session.
+	"GET /api/admin/skills":                accessTokenSessionRule,
+	"GET /api/admin/skills/:slug":          accessTokenSessionRule,
+	"POST /api/admin/skills/:slug/:action": accessTokenSessionRule,
+
 	// router/api-router.go: top level
 	"GET /api/models":                     accessTokenScopeRule("profile:read"),
 	"GET /api/status/test":                accessTokenScopeRule("log:read"),
