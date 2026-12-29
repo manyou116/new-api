@@ -758,12 +758,11 @@
   }
   .usage-stat-spending {
     grid-column: 1 / -1;
-    border-bottom: 1px solid var(--border);
   }
   .usage-stat + .usage-stat {
     border-left: 0;
   }
-  .usage-stat:last-child {
+  .usage-stats .usage-stat:last-child {
     border-left: 1px solid var(--border);
   }
   .usage-chart-shell {
@@ -1114,12 +1113,6 @@
     inset 0 1px var(--highlight),
     var(--shadow);
 }
-.usage-spending-summary > .membership-card-circuit {
-  width: auto;
-  left: auto;
-  opacity: 0.16;
-  color: var(--accent);
-}
 .usage-spending-summary .usage-stat {
   padding: 0;
   gap: 6px;
@@ -1396,4 +1389,161 @@
 
 .usage-page > .state .empty-illustration {
   background-image: url('./ledger.svg');
+}
+
+.usage-spending-summary {
+  --usage-cache: #28887a;
+  --usage-input: #8496b1;
+  --usage-output: var(--accent);
+  gap: 28px 5%;
+  font-variant-numeric: tabular-nums;
+}
+.period-overview {
+  flex: 1 1 460px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+  container: period / inline-size;
+}
+.period-totals {
+  display: flex;
+  justify-content: space-evenly;
+  gap: 20px;
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 20px;
+}
+.period-totals div,
+.period-legend div {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.period-totals strong {
+  font-size: clamp(19px, 4.1cqi, 27px);
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.period-totals span,
+.period-breakdown {
+  font-size: 13px;
+  color: var(--muted);
+}
+.period-breakdown {
+  grid-column: 1/-1;
+  display: grid;
+  gap: 12px;
+}
+.period-input,
+.period-legend {
+  display: flex;
+  justify-content: space-between;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.period-input b {
+  color: var(--ink);
+  margin-inline-start: 4px;
+}
+.period-input span:last-child b {
+  color: var(--usage-cache);
+}
+.period-bar {
+  display: flex;
+  gap: 2px;
+  height: 9px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.period-bar span {
+  min-width: 2px;
+}
+.period-legend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.period-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+.period-legend b {
+  font-size: 15px;
+  color: var(--ink);
+  font-weight: 550;
+}
+.period-legend div {
+  gap: 3px;
+}
+.period-legend div:last-child {
+  text-align: end;
+}
+.usage-spending-summary .spending-chart-compact {
+  flex: 1 1 390px;
+  max-width: none;
+  display: grid;
+  gap: 13px;
+}
+.usage-switch {
+  width: fit-content;
+  justify-self: end;
+}
+.usage-switch .button {
+  min-height: 29px;
+}
+.usage-spending-summary .spending-chart-compact .spending-plot {
+  height: 115px;
+}
+.usage-spending-summary .spending-chart-compact .spending-bar-track {
+  height: 85px;
+}
+.usage-spending-summary .spending-selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.usage-spending-summary .spending-selection > strong {
+  flex-basis: 100%;
+}
+@container period (max-width:530px) {
+  .period-overview > .usage-stat {
+    grid-column: 1/-1;
+  }
+  .period-totals {
+    grid-column: 1/-1;
+    justify-content: space-between;
+    border: 0;
+    padding: 0;
+  }
+  .period-totals strong {
+    font-size: 22px;
+  }
+  .period-legend b {
+    font-size: 13px;
+  }
+}
+@media (max-width: 700px) {
+  .period-overview {
+    gap: 16px;
+  }
+  .period-input,
+  .period-totals span {
+    font-size: 12px;
+  }
+  .usage-switch {
+    width: 100%;
+  }
+  .usage-switch .button {
+    flex: auto;
+  }
+  .usage-spending-summary .spending-chart-compact {
+    border-top: 1px solid var(--border);
+    padding-top: 18px;
+  }
 }

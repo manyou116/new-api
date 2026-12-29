@@ -713,23 +713,28 @@ func streamLogs(tx *gorm.DB, order string, fn func(*Log) error) error {
 }
 
 type Stat struct {
-	Quota int `json:"quota"`
-	Rpm   int `json:"rpm"`
-	Tpm   int `json:"tpm"`
+	Period *PeriodUsage `json:"period,omitempty" gorm:"-"`
+	Quota  int          `json:"quota"`
+	Rpm    int          `json:"rpm"`
+	Tpm    int          `json:"tpm"`
 }
 
 func SumAllUsedQuotaWithContext(ctx context.Context, filter LogFilter) (Stat, error) {
-	return sumUsedQuota(LOG_DB.WithContext(ctx).Table("logs"), filter)
+	return sumUsedQuota(LOG_DB.WithContext(ctx).Table("logs"), filter, nil)
 }
 
 func SumUserUsedQuotaWithContext(ctx context.Context, filter LogFilter, userId int) (Stat, error) {
+	return UserUsageStat(ctx, filter, userId, nil)
+}
+
+func UserUsageStat(ctx context.Context, filter LogFilter, userId int, zone *time.Location) (Stat, error) {
 	if userId <= 0 {
 		return Stat{}, common.NewMessage("Invalid user ID")
 	}
-	return sumUsedQuota(LOG_DB.WithContext(ctx).Table("logs").Where("logs.user_id = ?", userId), filter)
+	return sumUsedQuota(LOG_DB.WithContext(ctx).Table("logs").Where("logs.user_id = ?", userId), filter, zone)
 }
 
-func sumUsedQuota(base *gorm.DB, filter LogFilter) (stat Stat, err error) {
+func sumUsedQuota(base *gorm.DB, filter LogFilter, zone *time.Location) (stat Stat, err error) {
 	filter.Type = LogTypeConsume
 	// Request identifiers scope the records table, not the spending summary.
 	filter.RequestId = ""
@@ -738,7 +743,6 @@ func sumUsedQuota(base *gorm.DB, filter LogFilter) (stat Stat, err error) {
 	if err != nil {
 		return stat, err
 	}
-	tx = tx.Select("COALESCE(sum(quota), 0) quota")
 
 	// Rates always describe the latest minute; the selected dates scope spending.
 	filter.StartTimestamp = time.Now().Add(-60 * time.Second).Unix()
@@ -750,7 +754,12 @@ func sumUsedQuota(base *gorm.DB, filter LogFilter) (stat Stat, err error) {
 	rpmTpmQuery = rpmTpmQuery.Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
 
 	// 执行查询
-	if err := tx.Scan(&stat).Error; err != nil {
+	if zone != nil {
+		err = stat.collectPeriod(tx, zone)
+	} else {
+		err = tx.Select("COALESCE(sum(quota), 0) quota").Scan(&stat).Error
+	}
+	if err != nil {
 		common.SysError(common.LogText("failed to query log stat: %s", err.Error()))
 		return stat, common.NewMessage("Failed to query statistics")
 	}

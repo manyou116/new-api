@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Cache share uses only inputs with recorded cache data.": "Доля рассчитана только для ввода с данными о кеше.",
+    "Other input": "Прочий ввод",
+    "Cached input": "Из кеша",
     "Read {{url}} and inspect the package before installing {{slug}} v{{version}}. Verify the ZIP against SHA-256 {{digest}}. Ask before replacing files. Preserve local settings. Never request keys in chat or make paid calls during setup.": "Прочтите {{url}} и проверьте пакет перед установкой {{slug}} v{{version}}. Сверьте SHA-256 ZIP: {{digest}}. Спросите перед заменой, сохраните настройки. Не запрашивайте ключи и не делайте платных вызовов.",
     "Version history": "История версий",
     "Skill or version not found": "Навык или версия не найдены",

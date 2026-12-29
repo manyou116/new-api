@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Cache share uses only inputs with recorded cache data.": "快取占比僅按有快取記錄的輸入計算。",
+    "Other input": "其他輸入",
+    "Cached input": "快取讀取",
     "Read {{url}} and inspect the package before installing {{slug}} v{{version}}. Verify the ZIP against SHA-256 {{digest}}. Ask before replacing files. Preserve local settings. Never request keys in chat or make paid calls during setup.": "請依 {{url}} 安裝 {{slug}} v{{version}}。先檢查技能包，核對 ZIP 的 SHA-256 為 {{digest}}。覆寫前先詢問，保留本機設定，不要在聊天中索取金鑰或發起付費請求。",
     "Version history": "版本歷史",
     "Skill or version not found": "找不到技能或版本",

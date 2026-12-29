@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Cache share uses only inputs with recorded cache data.": "La part est calculée uniquement sur les entrées avec des données de cache.",
+    "Other input": "Autres entrées",
+    "Cached input": "Entrée en cache",
     "Read {{url}} and inspect the package before installing {{slug}} v{{version}}. Verify the ZIP against SHA-256 {{digest}}. Ask before replacing files. Preserve local settings. Never request keys in chat or make paid calls during setup.": "Lisez {{url}} et inspectez le paquet avant d’installer {{slug}} v{{version}}. Vérifiez le ZIP (SHA-256 {{digest}}). Demandez avant tout remplacement, gardez les réglages et ne demandez pas de clés ni d’appels payants.",
     "Version history": "Historique des versions",
     "Skill or version not found": "Compétence ou version introuvable",

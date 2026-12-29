@@ -24,6 +24,7 @@ async function renderUsage(
   record?: Partial<UsageLog>,
   initialKey?: { id: number; name: string },
   additionalRecords: Partial<UsageLog>[] = [],
+  summaryMode: 'legacy' | 'period' | 'delayedChart' = 'legacy',
 ) {
   const fetch = vi.fn(async (path: string, _options?: RequestInit) => {
     const url = new URL(path, 'http://localhost')
@@ -31,7 +32,9 @@ async function renderUsage(
     if (url.pathname === '/api/status')
       data = { quota_per_unit: 500000, enable_data_export: !!pendingSummary }
     if (
-      (url.pathname === '/api/log/self/stat' || url.pathname === '/api/data/self') &&
+      (url.pathname === '/api/log/self/stat'
+        ? summaryMode !== 'delayedChart'
+        : url.pathname === '/api/data/self') &&
       pendingSummary &&
       (url.searchParams.get('model_name') === 'changed' ||
         (url.searchParams.get('start_timestamp') &&
@@ -49,7 +52,30 @@ async function renderUsage(
           token_used: 150,
         },
       ]
-    if (url.pathname === '/api/log/self/stat') data = { quota: 1, rpm: 0, tpm: 0 }
+    if (url.pathname === '/api/log/self/stat')
+      data = {
+        quota: 1,
+        rpm: 0,
+        tpm: 0,
+        period:
+          summaryMode === 'period'
+            ? {
+                requests: 42,
+                input_tokens: 10000,
+                output_tokens: 350,
+                cache_input: 9000,
+                cache_read: 8100,
+                days: [
+                  {
+                    created_at: Number(url.searchParams.get('end_timestamp')),
+                    quota: 1,
+                    count: 42,
+                    token_used: 10350,
+                  },
+                ],
+              }
+            : undefined,
+      }
     if (url.pathname === '/api/log/self') {
       if (url.searchParams.get('request_id') === 'not-found') {
         return Response.json({ success: true, data: { total: 0, items: [] } })
@@ -898,26 +924,65 @@ it('cancels a pending records query when the user applies a different filter', a
   finish()
 })
 
-it('cancels pending spending and chart queries when their filters are replaced', async () => {
-  let finish!: () => void
-  const delayed = new Promise<void>((resolve) => {
-    finish = resolve
-  })
-  const fetch = await renderUsage(undefined, undefined, undefined, delayed)
-  await screen.findByText('fixture-chat')
+it('uses filtered period counts instead of the record page and does not add cache reads twice', async () => {
+  const fetch = await renderUsage(
+    undefined,
+    undefined,
+    undefined,
+    Promise.resolve(),
+    undefined,
+    { id: 7, name: 'Editor' },
+    [],
+    'period',
+  )
+  const summary = within(screen.getByTestId('usage-summary'))
+  expect(await summary.findByText('10,350')).toBeVisible()
+  expect(summary.getByText('90%')).toBeVisible()
+  expect(summary.getByText('1,900')).toBeVisible()
   const user = userEvent.setup()
-  await user.click(screen.getByRole('combobox', { name: 'Time period' }))
-  await user.click(await screen.findByRole('option', { name: 'Last 24 hours' }))
-  const reads = fetch.mock.calls.filter(
-    ([path]) => path.startsWith('/api/log/self/stat?') || path.startsWith('/api/data/self?'),
-  )
-  const summarySignals = reads.slice(-2).map(([, options]) => options?.signal)
-  expect(summarySignals).toHaveLength(2)
-  expect(summarySignals.every((signal) => signal instanceof AbortSignal && !signal.aborted)).toBe(
-    true,
-  )
-  await user.click(screen.getByRole('combobox', { name: 'Time period' }))
-  await user.click(await screen.findByRole('option', { name: 'Last 7 days' }))
-  expect(summarySignals.every((signal) => signal?.aborted)).toBe(true)
-  finish()
+  await user.click(summary.getByRole('button', { name: 'Token usage' }))
+  expect(summary.getByRole('group', { name: 'Token usage' })).toBeVisible()
+  expect(summary.getByRole('status')).toHaveTextContent('Requests: 42')
+  expect(fetch.mock.calls.some(([path]) => path.startsWith('/api/data/self?'))).toBe(false)
 })
+
+it.each(['period', 'delayedChart'] as const)(
+  'cancels pending %s data when the date range changes',
+  async (mode) => {
+    let finish!: () => void
+    const delayed = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const fetch = await renderUsage(
+      undefined,
+      undefined,
+      undefined,
+      delayed,
+      undefined,
+      undefined,
+      [],
+      mode,
+    )
+    await screen.findByText('fixture-chat')
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox', { name: 'Time period' }))
+    await user.click(await screen.findByRole('option', { name: 'Last 24 hours' }))
+    const endpoint = mode === 'period' ? '/api/log/self/stat' : '/api/data/self'
+    const findSignal = () =>
+      fetch.mock.calls.find(([path]) => {
+        const url = new URL(path, 'http://localhost')
+        return (
+          url.pathname === endpoint &&
+          Number(url.searchParams.get('end_timestamp')) -
+            Number(url.searchParams.get('start_timestamp')) ===
+            86400
+        )
+      })?.[1]?.signal
+    await waitFor(() => expect(findSignal()?.aborted).toBe(false))
+    const signal = findSignal()
+    await user.click(screen.getByRole('combobox', { name: 'Time period' }))
+    await user.click(await screen.findByRole('option', { name: 'Last 7 days' }))
+    expect(signal?.aborted).toBe(true)
+    finish()
+  },
+)

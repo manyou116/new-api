@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useId, useMemo, useState } from 'react'
 import { CalendarDays, RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { CardCircuit } from '@/components/card-circuit'
+import { PeriodMetrics, type PeriodUsage } from './PeriodMetrics'
 import {
   Badge,
   Button,
@@ -52,6 +52,7 @@ interface UsagePageData {
   total: number
 }
 interface UsageStats {
+  period?: PeriodUsage
   quota: number
   rpm: number
   tpm: number
@@ -130,34 +131,35 @@ export default function UsagePage(props: {
   })
   const statsParams = new URLSearchParams(params)
   statsParams.set('type', '2')
+  statsParams.set('usage_timezone', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
   statsParams.delete('request_id')
   const stats = useQuery({
     queryKey: ['usage-stats', statsParams.toString(), session.user?.id],
     queryFn: ({ signal }) => request<UsageStats>(`/api/log/self/stat?${statsParams}`, { signal }),
   })
-  const history = useQuery({
+  const usage = stats.data?.period
+  const legacyHistory = useQuery({
     queryKey: ['usage-history', start, end, session.user?.id],
     queryFn: ({ signal }) =>
       request<UsagePoint[]>(`/api/data/self?start_timestamp=${start}&end_timestamp=${end}`, {
         signal,
       }),
-    enabled: site.data?.enable_data_export === true && !filters.tokenID,
+    enabled: !!stats.data && !usage && site.data?.enable_data_export === true && !filters.tokenID,
   })
+  const history =
+    usage || stats.isPending
+      ? { data: usage?.days, isFetching: stats.isFetching, error: null, refetch: stats.refetch }
+      : legacyHistory
   const daily = useMemo(
     () => dailyUsage(history.data || [], start, end),
     [start, end, history.data],
   )
-  // The dashboard series is account-wide. Only show it next to a matching total.
   const showTrend =
-    site.data?.enable_data_export &&
+    site.data?.enable_data_export === true &&
+    !history.error &&
     !!history.data?.length &&
-    !history.isError &&
-    !filters.tokenID &&
-    !filters.token &&
-    !filters.model &&
-    !filters.group &&
-    daily.length > 1 &&
-    daily.length <= 14
+    (usage || (!filters.tokenID && !filters.token && !filters.model && !filters.group)) &&
+    daily.length <= 32
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const dateFormat = new Intl.DateTimeFormat(locale, {
     month: 'short',
@@ -455,20 +457,23 @@ export default function UsagePage(props: {
         aria-label={t('Usage overview')}
         aria-busy={stats.isFetching}
       >
-        <div className="usage-stat usage-stat-spending">
-          <span className="eyebrow">{t('SPENT IN THIS PERIOD')}</span>
-          <strong
-            className="balance-number"
-            title={stats.data ? formatQuota(stats.data.quota, site.data, locale) : undefined}
-          >
-            {stats.data ? formatBalance(stats.data.quota, site.data, locale) : '—'}
-          </strong>
-          <span className="muted usage-stat-caption">
-            <CalendarDays size={12} aria-hidden />
-            {dateFormat.format(start * 1000)} — {dateFormat.format(end * 1000)}
-          </span>
+        <div className="period-overview">
+          <div className="usage-stat usage-stat-spending">
+            <span className="eyebrow">{t('SPENT IN THIS PERIOD')}</span>
+            <strong
+              className="balance-number"
+              title={stats.data ? formatQuota(stats.data.quota, site.data, locale) : undefined}
+            >
+              {stats.data ? formatBalance(stats.data.quota, site.data, locale) : '—'}
+            </strong>
+            <span className="muted usage-stat-caption">
+              <CalendarDays size={12} aria-hidden />
+              {dateFormat.format(start * 1000)} — {dateFormat.format(end * 1000)}
+            </span>
+          </div>
+          {usage && <PeriodMetrics usage={usage} />}
         </div>
-        {showTrend ? <SpendingChart daily={daily} compact /> : <CardCircuit />}
+        {showTrend && <SpendingChart daily={daily} compact scoped={!!usage} />}
       </Card>
       {stats.error && <ErrorState error={stats.error} retry={() => void stats.refetch()} />}
       <h2 id="usage-records">{t('Request history')}</h2>
@@ -550,7 +555,7 @@ export default function UsagePage(props: {
             </span>
           </div>
         </Card>
-        {!filters.tokenID && (
+        {site.data?.enable_data_export === true && (!filters.tokenID || usage) && (
           <Card
             data-testid="usage-chart-shell"
             className="usage-chart-shell"
@@ -560,9 +565,11 @@ export default function UsagePage(props: {
               <summary className="usage-chart-heading">
                 <span>
                   <strong>{t('Your spending over time')}</strong>
-                  <small className="muted">
-                    {t('All models and groups. Dashboard data can take a few minutes to update.')}
-                  </small>
+                  {!usage && (
+                    <small className="muted">
+                      {t('All models and groups. Dashboard data can take a few minutes to update.')}
+                    </small>
+                  )}
                 </span>
                 <span className="usage-chart-legend">{t('Cost')}</span>
               </summary>
@@ -593,6 +600,8 @@ export default function UsagePage(props: {
                       <tr>
                         <th>{t('Date')}</th>
                         <th>{t('Cost')}</th>
+                        <th>{t('Tokens')}</th>
+                        <th>{t('Requests')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -600,6 +609,8 @@ export default function UsagePage(props: {
                         <tr key={day.date}>
                           <td>{dateFormat.format(new Date(day.date * 1000))}</td>
                           <td>{formatQuota(day.quota, site.data, locale)}</td>
+                          <td>{formatNumber(day.token_used ?? 0, locale)}</td>
+                          <td>{formatNumber(day.count ?? 0, locale)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -609,7 +620,7 @@ export default function UsagePage(props: {
             </details>
           </Card>
         )}
-        {!!filters.tokenID && (
+        {!!filters.tokenID && stats.data && !usage && (
           <p className="muted usage-filter-help">
             {t('Showing records and spending for this key. The account-wide trend is hidden.')}
           </p>

@@ -1,5 +1,8 @@
 {
   "translation": {
+    "Cache share uses only inputs with recorded cache data.": "Tỷ lệ chỉ tính trên đầu vào có dữ liệu bộ nhớ đệm.",
+    "Other input": "Đầu vào khác",
+    "Cached input": "Đầu vào từ bộ nhớ đệm",
     "Read {{url}} and inspect the package before installing {{slug}} v{{version}}. Verify the ZIP against SHA-256 {{digest}}. Ask before replacing files. Preserve local settings. Never request keys in chat or make paid calls during setup.": "Đọc {{url}} và kiểm tra gói trước khi cài {{slug}} v{{version}}. Xác minh ZIP có SHA-256 {{digest}}. Hỏi trước khi ghi đè, giữ cấu hình, không yêu cầu khóa qua trò chuyện hoặc gọi dịch vụ tính phí.",
     "Version history": "Lịch sử phiên bản",
     "Skill or version not found": "Không tìm thấy kỹ năng hoặc phiên bản",

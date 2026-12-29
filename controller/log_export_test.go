@@ -173,8 +173,8 @@ func verifyLogStatsUserScope(t *testing.T) {
 	const username = "usage%"
 	now := time.Now().Unix()
 	logs := []model.Log{
-		{UserId: 41, Username: "before-rename", Type: model.LogTypeConsume, CreatedAt: now - 300, Quota: 11},
-		{UserId: 41, Username: username, Type: model.LogTypeConsume, CreatedAt: now, Quota: 2, PromptTokens: 3, CompletionTokens: 4},
+		{UserId: 41, Username: "before-rename", Type: model.LogTypeConsume, CreatedAt: now - 300, Quota: 11, PromptTokens: 10, CompletionTokens: 2, Other: `{"usage_semantic":"anthropic","cache_tokens":70,"cache_creation_tokens":20,"cache_creation_tokens_5m":20}`},
+		{UserId: 41, Username: username, Type: model.LogTypeConsume, CreatedAt: now, Quota: 2, PromptTokens: 3, CompletionTokens: 4, Other: `{"cache_tokens":2}`},
 		{UserId: 42, Username: "usage-team", Type: model.LogTypeConsume, CreatedAt: now - 300, Quota: 23},
 		{UserId: 42, Username: "usage-team", Type: model.LogTypeConsume, CreatedAt: now, Quota: 5, PromptTokens: 8, CompletionTokens: 2},
 	}
@@ -188,6 +188,17 @@ func verifyLogStatsUserScope(t *testing.T) {
 	own := callLogHandler(t, selfStat, 41, common.RoleCommonUser, historical)[0]
 	require.Equal(t, true, own["success"])
 	assert.Equal(t, map[string]any{"quota": 11.0, "rpm": 1.0, "tpm": 7.0}, own["data"])
+
+	summary := callLogHandler(t, selfStat, 41, common.RoleCommonUser, "usage_timezone=Asia%2FShanghai&request_id=ignored")[0]
+	require.Equal(t, true, summary["success"])
+	data := summary["data"].(map[string]any)
+	assert.EqualValues(t, 13, data["quota"])
+	period := data["period"].(map[string]any)
+	assert.EqualValues(t, 103, period["input_tokens"])
+	assert.EqualValues(t, 6, period["output_tokens"])
+	assert.EqualValues(t, 72, period["cache_read"])
+	assert.EqualValues(t, 103, period["cache_input"])
+	assert.EqualValues(t, 2, period["requests"])
 
 	missingID := callLogHandler(t, selfStat, 0, common.RoleCommonUser, "")[0]
 	assert.Equal(t, false, missingID["success"])

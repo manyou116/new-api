@@ -3,6 +3,8 @@ package controller
 import (
 	"net/http"
 	"strconv"
+	"time"
+	_ "time/tzdata"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -276,7 +278,15 @@ func GetLogsSelfStat(c *gin.Context) {
 			return
 		}
 	}
-	quotaNum, err := model.SumUserUsedQuotaWithContext(c.Request.Context(), filter, userID)
+	var zone *time.Location
+	if name := c.Query("usage_timezone"); name != "" {
+		zone, err = time.LoadLocation(name)
+		if err != nil {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+	}
+	quotaNum, err := model.UserUsageStat(c.Request.Context(), filter, userID, zone)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -284,12 +294,7 @@ func GetLogsSelfStat(c *gin.Context) {
 	c.JSON(200, gin.H{
 		"success": true,
 		"message": "",
-		"data": gin.H{
-			"quota": quotaNum.Quota,
-			"rpm":   quotaNum.Rpm,
-			"tpm":   quotaNum.Tpm,
-			//"token": tokenNum,
-		},
+		"data":    quotaNum,
 	})
 	return
 }
